@@ -36,6 +36,7 @@ export function DrinkFallback({ visual, label }: { visual: DrinkVisualState; lab
             {visual.ice > 0.2 ? <span className="drink-fallback__ice" style={{ opacity: visual.ice }} aria-hidden /> : null}
           </div>
           {visual.foam ? <div className="drink-fallback__foam" aria-hidden /> : null}
+          <div className="drink-fallback__lid" aria-hidden />
           <div className="drink-fallback__straw" aria-hidden />
         </div>
       </div>

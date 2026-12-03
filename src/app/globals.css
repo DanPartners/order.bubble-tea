@@ -963,10 +963,15 @@ dialog:not(.sheet)[open]::backdrop {
  * mist over warm paper so the drink reads as the hero.
  */
 .drink-builder-band {
+  /* Stay in view while choices scroll, so the WebGL cup is not cleared off-screen. */
+  position: sticky;
+  top: 0;
+  z-index: 4;
   min-height: 17.5rem;
   background:
     radial-gradient(120% 90% at 50% 12%, color-mix(in oklab, var(--dan-accent) 18%, transparent), transparent 55%),
     linear-gradient(165deg, color-mix(in oklab, var(--dan-paper-raised) 70%, #dfe8f2) 0%, var(--dan-paper) 48%, color-mix(in oklab, var(--dan-accent) 10%, var(--dan-paper)) 100%);
+  box-shadow: 0 10px 18px -16px rgb(31 26 22 / 28%);
 }
 
 .drink-builder {
@@ -1068,15 +1073,37 @@ dialog:not(.sheet)[open]::backdrop {
   box-shadow: 0 1px 2px rgb(31 26 22 / 12%);
 }
 
+.drink-fallback__lid {
+  position: absolute;
+  top: 0;
+  right: -4%;
+  left: -4%;
+  height: 0.55rem;
+  border-radius: 0.2rem 0.2rem 0 0;
+  background: linear-gradient(180deg, #f7f4ef, #ebe4d8);
+  box-shadow: 0 1px 0 rgb(31 26 22 / 8%);
+}
+
+.drink-fallback__lid::after {
+  content: "";
+  position: absolute;
+  top: -0.35rem;
+  right: 18%;
+  left: 18%;
+  height: 0.55rem;
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  background: rgb(247 244 239 / 70%);
+}
+
 .drink-fallback__straw {
   position: absolute;
-  top: -18%;
-  right: 28%;
-  width: 0.38rem;
-  height: 55%;
+  top: -22%;
+  right: 30%;
+  width: 0.55rem;
+  height: 58%;
   border-radius: 9999px;
   background: linear-gradient(180deg, #f2a4b0, #e8899a);
-  transform: rotate(8deg);
+  transform: rotate(7deg);
 }
 
 .drink-fallback__bits,
