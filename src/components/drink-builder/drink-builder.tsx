@@ -18,7 +18,6 @@ const DrinkCanvas = dynamic(() => import("./drink-canvas"), {
 });
 
 function subscribeWebGL(onStoreChange: () => void) {
-  // WebGL availability does not change for a tab's life; still accept the store API.
   void onStoreChange;
   return () => undefined;
 }
@@ -49,18 +48,35 @@ export function DrinkBuilder({
   const reducedMotion = useReducedMotion();
   const webgl = useSyncExternalStore(subscribeWebGL, webglSnapshot, () => false);
   const [failed, setFailed] = useState(false);
+  const [cupReady, setCupReady] = useState(false);
 
   const visual = useMemo(() => resolveDrinkVisual(item, selectedOptions, visualConfig), [item, selectedOptions, visualConfig]);
   const show3d = webgl && !failed;
 
   return (
-    <div className="drink-builder" data-testid="drink-builder" data-size={visual.size} data-style={visual.style}>
+    <div
+      className="drink-builder"
+      data-testid="drink-builder"
+      data-size={visual.size}
+      data-style={visual.style}
+      data-cup-ready={show3d ? (cupReady ? "true" : "false") : "fallback"}
+    >
       <div className="drink-builder__glow" aria-hidden />
       <div className="drink-builder__canvas" aria-label={label} role="img">
         {show3d ? (
           <Suspense fallback={<DrinkFallback visual={visual} label={label} />}>
-            <CanvasBoundary fallback={<DrinkFallback visual={visual} label={label} />} onError={() => setFailed(true)}>
-              <DrinkCanvas visual={visual} reducedMotion={reducedMotion} />
+            <CanvasBoundary
+              fallback={<DrinkFallback visual={visual} label={label} />}
+              onError={() => {
+                setFailed(true);
+                setCupReady(false);
+              }}
+            >
+              <DrinkCanvas
+                visual={visual}
+                reducedMotion={reducedMotion}
+                onReady={() => setCupReady(true)}
+              />
             </CanvasBoundary>
           </Suspense>
         ) : (

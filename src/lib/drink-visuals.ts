@@ -100,7 +100,7 @@ const DRINK_COLOURS: { match: RegExp; color: string; style?: DrinkStyle; opacity
 ];
 
 const TOPPING_RULES: { match: RegExp; visual: ToppingVisual }[] = [
-  { match: /pearl|boba|tapioca|珍珠|波霸|粉圆|粉圓/i, visual: { kind: "pearl", color: "#2a1810", count: 14 } },
+  { match: /pearl|boba|tapioca|珍珠|波霸|粉圆|粉圓/i, visual: { kind: "pearl", color: "#1a0e08", count: 18 } },
   { match: /popping|爆珠|爆浆|爆漿/i, visual: { kind: "popping", color: "#e86a9a", count: 12 } },
   { match: /jelly|椰果|仙草|蒟蒻|果冻|果凍/i, visual: { kind: "jelly", color: "#e8f0e0", count: 8 } },
   { match: /pudding|布丁/i, visual: { kind: "pudding", color: "#e8c84a", count: 5 } },
