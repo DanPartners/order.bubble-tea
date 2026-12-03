@@ -956,7 +956,181 @@ dialog:not(.sheet)[open]::backdrop {
   }
 }
 
+/*
+ * Premium cup builder (bubble-tea template). Sits in the dish sheet hero:
+ * soft wash behind a tall stage, static fallback when WebGL is unavailable.
+ * Colours still come from the shop theme tokens; the stage itself is a cool
+ * mist over warm paper so the drink reads as the hero.
+ */
+.drink-builder-band {
+  min-height: 17.5rem;
+  background:
+    radial-gradient(120% 90% at 50% 12%, color-mix(in oklab, var(--dan-accent) 18%, transparent), transparent 55%),
+    linear-gradient(165deg, color-mix(in oklab, var(--dan-paper-raised) 70%, #dfe8f2) 0%, var(--dan-paper) 48%, color-mix(in oklab, var(--dan-accent) 10%, var(--dan-paper)) 100%);
+}
+
+.drink-builder {
+  position: relative;
+  display: grid;
+  min-height: 17.5rem;
+  place-items: center;
+  padding: 1.25rem 1rem 1.75rem;
+}
+
+.drink-builder__glow {
+  pointer-events: none;
+  position: absolute;
+  inset: 12% 18% auto;
+  height: 55%;
+  border-radius: 9999px;
+  background: radial-gradient(circle, color-mix(in oklab, var(--dan-accent) 22%, white), transparent 70%);
+  filter: blur(18px);
+  opacity: 0.7;
+}
+
+.drink-builder__canvas {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 18rem);
+  height: 14.5rem;
+  touch-action: none;
+}
+
+.drink-builder__canvas canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 1rem;
+  cursor: grab;
+}
+
+.drink-builder__canvas canvas:active {
+  cursor: grabbing;
+}
+
+.drink-builder__hint {
+  position: absolute;
+  right: 0;
+  bottom: 0.55rem;
+  left: 0;
+  z-index: 1;
+  margin: 0;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: color-mix(in oklab, var(--dan-ink-soft) 88%, transparent);
+}
+
+.drink-fallback {
+  display: grid;
+  height: 100%;
+  place-items: center;
+}
+
+.drink-fallback__stage {
+  display: grid;
+  width: 7.5rem;
+  height: 12rem;
+  place-items: end center;
+  filter: drop-shadow(0 18px 24px rgb(31 26 22 / 18%));
+}
+
+.drink-fallback__cup {
+  position: relative;
+  width: 5.5rem;
+  overflow: hidden;
+  border: 1.5px solid rgb(255 255 255 / 70%);
+  border-radius: 0.35rem 0.35rem 1.35rem 1.35rem;
+  background: linear-gradient(180deg, rgb(255 255 255 / 35%), rgb(255 255 255 / 8%));
+  box-shadow: inset 0 0 0 1px rgb(31 26 22 / 6%);
+}
+
+.drink-fallback__liquid {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  overflow: hidden;
+  transition: height 280ms ease, background-color 280ms ease, opacity 280ms ease;
+}
+
+.drink-fallback__foam {
+  position: absolute;
+  top: 18%;
+  right: 6%;
+  left: 6%;
+  height: 0.7rem;
+  border-radius: 9999px;
+  background: #f5efe0;
+  box-shadow: 0 1px 2px rgb(31 26 22 / 12%);
+}
+
+.drink-fallback__straw {
+  position: absolute;
+  top: -18%;
+  right: 28%;
+  width: 0.38rem;
+  height: 55%;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #f2a4b0, #e8899a);
+  transform: rotate(8deg);
+}
+
+.drink-fallback__bits,
+.drink-fallback__ice {
+  pointer-events: none;
+  position: absolute;
+  inset: auto 10% 8%;
+  height: 42%;
+  background:
+    radial-gradient(circle at 20% 40%, currentColor 0 0.22rem, transparent 0.24rem),
+    radial-gradient(circle at 55% 65%, currentColor 0 0.2rem, transparent 0.22rem),
+    radial-gradient(circle at 78% 30%, currentColor 0 0.18rem, transparent 0.2rem),
+    radial-gradient(circle at 40% 80%, currentColor 0 0.16rem, transparent 0.18rem);
+}
+
+.drink-fallback__bits--jelly {
+  background:
+    linear-gradient(currentColor, currentColor) 18% 40% / 0.45rem 0.35rem no-repeat,
+    linear-gradient(currentColor, currentColor) 60% 62% / 0.4rem 0.32rem no-repeat,
+    linear-gradient(currentColor, currentColor) 72% 28% / 0.38rem 0.3rem no-repeat;
+  opacity: 0.85;
+}
+
+.drink-fallback__bits--pudding {
+  background:
+    radial-gradient(circle at 30% 55%, currentColor 0 0.28rem, transparent 0.3rem),
+    radial-gradient(circle at 68% 40%, currentColor 0 0.24rem, transparent 0.26rem);
+}
+
+.drink-fallback__ice {
+  color: #e8f4ff;
+  background:
+    linear-gradient(#e8f4ff, #e8f4ff) 22% 30% / 0.55rem 0.45rem no-repeat,
+    linear-gradient(#e8f4ff, #e8f4ff) 58% 48% / 0.5rem 0.4rem no-repeat,
+    linear-gradient(#e8f4ff, #e8f4ff) 70% 22% / 0.45rem 0.38rem no-repeat;
+  opacity: 0.7;
+}
+
+@media (min-width: 40rem) {
+  .drink-builder-band,
+  .drink-builder {
+    min-height: 19rem;
+  }
+
+  .drink-builder__canvas {
+    height: 16rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .drink-fallback__liquid {
+    transition: none;
+  }
+
   *,
   *::before,
   *::after {

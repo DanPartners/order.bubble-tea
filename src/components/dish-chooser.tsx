@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
 import { firstChoices, MAX_QTY } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
+import { isDrinkBuilderItem } from "@/lib/drink-visuals";
 import { flyToBasket } from "@/lib/fly";
 import { amountLabel, formatPence, plusPence, primaryName, secondaryName } from "@/lib/format";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
 import type { Addon, Menu, MenuItem } from "@/lib/types";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { Roll } from "@/stageshow/kit/motion/Roll";
+import { DrinkBuilder } from "./drink-builder/drink-builder";
 import { Button, IconButton, MinusIcon, Notice, PlusIcon } from "./ui";
 
 /**
@@ -73,6 +75,7 @@ export function DishChooser({
   const unit = item.pricePence + groups.flatMap((group) => group.choices).reduce((sum, choice) => sum + (options.includes(choice.id) ? choice.pricePence : 0), 0);
   const name = primaryName(item.nameEn, item.nameZh, locale);
   const photo = photoFailed ? null : photoUrl(item.photo, "large");
+  const drinkBuilder = isDrinkBuilderItem(item);
   const parts = (menu?.items ?? []).filter((entry) => item.includes.some((include) => include.number === entry.number));
   const choice = "flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl border-[1.5px] border-rule bg-card px-3.5 py-2.5 transition-colors duration-150 has-checked:border-accent has-checked:bg-accent-tint has-disabled:cursor-default";
 
@@ -99,9 +102,11 @@ export function DishChooser({
         }}
       >
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          {/* A photo gets the room a picture needs; without one, a band in the shop's colour, so the choices come sooner. */}
-          <div className={`relative overflow-hidden bg-accent-tint ${photo ? "aspect-[16/10]" : "h-32"}`}>
-            {photo ? (
+          {/* Drink items get the live cup builder; others keep the photo (or a colour band). */}
+          <div className={`relative overflow-hidden ${drinkBuilder ? "drink-builder-band" : photo ? "aspect-[16/10] bg-accent-tint" : "h-32 bg-accent-tint"}`}>
+            {drinkBuilder ? (
+              <DrinkBuilder item={item} selectedOptions={options} label={name} />
+            ) : photo ? (
               <>
                 {/* The same picture, soft and wide, behind it: a small photo sits in it rather than being stretched to the edges. */}
                 {/* eslint-disable-next-line @next/next/no-img-element -- decoration of the photo below */}
@@ -114,11 +119,11 @@ export function DishChooser({
                 {item.number}
               </span>
             )}
-            <span aria-hidden className="absolute top-2.5 left-1/2 h-1.5 w-11 -translate-x-1/2 rounded-full bg-white/80 shadow sm:hidden" />
+            <span aria-hidden className="absolute top-2.5 left-1/2 z-10 h-1.5 w-11 -translate-x-1/2 rounded-full bg-white/80 shadow sm:hidden" />
             <button
               type="button"
               aria-label={t("close")}
-              className="press absolute top-3 right-3 grid size-10 cursor-pointer place-items-center rounded-full bg-card/90 text-ink shadow-card backdrop-blur"
+              className="press absolute top-3 right-3 z-10 grid size-10 cursor-pointer place-items-center rounded-full bg-card/90 text-ink shadow-card backdrop-blur"
               onClick={() => dialog.current?.close()}
             >
               <svg viewBox="0 0 16 16" className="size-4" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round">
