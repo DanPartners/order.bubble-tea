@@ -1,4 +1,6 @@
-# Dan: customer ordering
+# Dan: customer ordering (bubble tea template)
+
+This is **`order.bubble-tea`**, the first Dan Pro premium ordering template. It keeps the same API, basket, checkout and payment flow as [`DanPartners/order`](https://github.com/DanPartners/order); only the front end is elevated. Future templates follow `order.<template-name>`.
 
 The site a shop's customers order from. They open the shop's link (or scan its QR code), see the bilingual menu with allergens, order for collection (or, from a table's QR code, to eat in), pay by card or at the counter, and follow their order live until it is ready.
 
@@ -7,6 +9,10 @@ One copy of this site serves every shop. Every shop can always be ordered from a
 This repository is open source (MIT). It holds no secrets and needs none.
 
 It has its own look (RK, 2 Dec 2026, DAN-100): warm paper, white cards, the shop's colour leading, and things that move as they change, with page transitions. The basket is a **paper bill** (DAN-101): it peeks from the bottom of the menu, slides up to be read, confirmed and paid, and slides away up when it is sent; see [The paper bill](#the-paper-bill). The demo shops come from the Dan cloud like any shop (DAN-110): **Takoyaki Party** at `order.dan.partners/demo`, **Pearl Party** at `/pearl-party` and **Golden Dragon** at `/golden-dragon`; see [The demo shops](#the-demo-shops).
+
+### 3D drink builder
+
+Drink-like items (detected from option groups and names, with an override hook in `src/lib/drink-visuals.ts`) open a live cup at the top of the dish sheet: liquid colour from the drink name, size / ice / sugar from choices, pearls and toppings that drop in as they are ticked. Drag to spin, pinch or scroll to zoom; on release the view eases back. Three.js is lazy-loaded, pixel ratio is capped, and a static cup is used when WebGL is missing or motion is reduced. Showcase with the bubble tea demo at `/pearl-party`.
 
 ## Run
 

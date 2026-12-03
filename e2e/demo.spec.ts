@@ -232,6 +232,8 @@ test.describe("the demo shops", () => {
     // A Large Taro Milk Tea, half sugar, less ice, with pearls and egg pudding: £4.90 + £0.80 + £0.60 + £0.70.
     await page.getByTestId("choose-3").click();
     const sheet = page.getByTestId("dish-chooser");
+    // Premium template: the cup builder replaces the dish photo for drinks.
+    await expect(sheet.getByTestId("drink-builder")).toBeVisible();
     await expect(sheet.getByRole("img", { name: "Taro Milk Tea" })).toBeVisible();
     // The price on the button is drawn as wide as it is: measured before the sheet was open, it was drawn 0 wide.
     const buttonPrice = sheet.getByTestId("chooser-add-price");
