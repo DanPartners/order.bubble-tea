@@ -92,7 +92,7 @@ export function DishChooser({
     >
       <form
         method="dialog"
-        className="flex max-h-[calc(100dvh-2.5rem)] flex-col"
+        className="sheet-body flex max-h-[calc(100dvh-2.5rem)] flex-col"
         onSubmit={(event) => {
           event.preventDefault();
           if (!canAdd) return dialog.current?.close();
@@ -101,37 +101,37 @@ export function DishChooser({
           dialog.current?.close();
         }}
       >
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          {/* Drink items get the live cup builder; others keep the photo (or a colour band). */}
-          <div className={`relative overflow-hidden ${drinkBuilder ? "drink-builder-band" : photo ? "aspect-[16/10] bg-accent-tint" : "h-32 bg-accent-tint"}`}>
-            {drinkBuilder ? (
-              <DrinkBuilder item={item} selectedOptions={options} label={name} />
-            ) : photo ? (
-              <>
-                {/* The same picture, soft and wide, behind it: a small photo sits in it rather than being stretched to the edges. */}
-                {/* eslint-disable-next-line @next/next/no-img-element -- decoration of the photo below */}
-                <img src={photo} alt="" aria-hidden className="absolute inset-0 size-full scale-125 object-cover opacity-80 blur-2xl" />
-                {/* eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already */}
-                <img src={photo} alt={name} className="arrive relative mx-auto h-full w-auto max-w-[92%] object-cover shadow-lift sm:rounded-none" onError={() => setPhotoFailed(true)} />
-              </>
-            ) : (
-              <span aria-hidden className="grid size-full place-items-center bg-gradient-to-br from-accent to-accent-deep font-display text-6xl font-extrabold text-on-accent/40">
-                {item.number}
-              </span>
-            )}
-            <span aria-hidden className="absolute top-2.5 left-1/2 z-10 h-1.5 w-11 -translate-x-1/2 rounded-full bg-white/80 shadow sm:hidden" />
-            <button
-              type="button"
-              aria-label={t("close")}
-              className="press absolute top-3 right-3 z-10 grid size-10 cursor-pointer place-items-center rounded-full bg-card/90 text-ink shadow-card backdrop-blur"
-              onClick={() => dialog.current?.close()}
-            >
-              <svg viewBox="0 0 16 16" className="size-4" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round">
-                <path d="M4 4l8 8M12 4l-8 8" />
-              </svg>
-            </button>
-          </div>
+        {/* Hero stays outside the scroll pane so the WebGL cup never leaves view or blanks. */}
+        <div className={`relative shrink-0 overflow-hidden ${drinkBuilder ? "drink-builder-band" : photo ? "aspect-[16/10] bg-accent-tint" : "h-32 bg-accent-tint"}`}>
+          {drinkBuilder ? (
+            <DrinkBuilder item={item} selectedOptions={options} label={name} active={opened} />
+          ) : photo ? (
+            <>
+              {/* The same picture, soft and wide, behind it: a small photo sits in it rather than being stretched to the edges. */}
+              {/* eslint-disable-next-line @next/next/no-img-element -- decoration of the photo below */}
+              <img src={photo} alt="" aria-hidden className="absolute inset-0 size-full scale-125 object-cover opacity-80 blur-2xl" />
+              {/* eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already */}
+              <img src={photo} alt={name} className="arrive relative mx-auto h-full w-auto max-w-[92%] object-cover shadow-lift sm:rounded-none" onError={() => setPhotoFailed(true)} />
+            </>
+          ) : (
+            <span aria-hidden className="grid size-full place-items-center bg-gradient-to-br from-accent to-accent-deep font-display text-6xl font-extrabold text-on-accent/40">
+              {item.number}
+            </span>
+          )}
+          <span aria-hidden className="absolute top-2.5 left-1/2 z-10 h-1.5 w-11 -translate-x-1/2 rounded-full bg-white/80 shadow sm:hidden" />
+          <button
+            type="button"
+            aria-label={t("close")}
+            className="press absolute top-3 right-3 z-10 grid size-10 cursor-pointer place-items-center rounded-full bg-card/90 text-ink shadow-card backdrop-blur"
+            onClick={() => dialog.current?.close()}
+          >
+            <svg viewBox="0 0 16 16" className="size-4" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
 
+        <div className="sheet-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
           <div className="space-y-5 px-5 pt-4 pb-5">
             <div>
               <p className="flex items-center gap-2">
@@ -240,7 +240,7 @@ export function DishChooser({
           </div>
         </div>
 
-        <div className="border-t border-rule bg-paper/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur">
+        <div className="sheet-footer shrink-0 overflow-hidden border-t border-rule bg-paper/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur">
           {canAdd ? (
             <>
               <div className="flex items-center gap-3">
@@ -255,12 +255,12 @@ export function DishChooser({
                     <PlusIcon />
                   </IconButton>
                 </span>
-                <Button ref={addButton} type="submit" variant="accent" className="min-h-14 min-w-0 flex-1 justify-between px-5 text-base whitespace-nowrap" data-testid="chooser-add">
+                <Button ref={addButton} type="submit" variant="accent" className="min-h-14 min-w-0 flex-1 justify-between overflow-hidden px-5 text-base whitespace-nowrap" data-testid="chooser-add">
                   {/* On a narrow phone the short word, so the price is never cut off. */}
                   <span className="min-[360px]:hidden">{t("add")}</span>
                   <span className="hidden min-[360px]:inline">{t("addToOrder")}</span>
-                  <span className="tabular-nums" data-testid="chooser-add-price">
-                    {opened ? <Roll>{formatPence(unit * qty)}</Roll> : formatPence(unit * qty)}
+                  <span className="overflow-hidden tabular-nums" data-testid="chooser-add-price">
+                    {opened ? <Roll variant="fade">{formatPence(unit * qty)}</Roll> : formatPence(unit * qty)}
                   </span>
                 </Button>
               </div>

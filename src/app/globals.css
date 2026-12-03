@@ -489,8 +489,25 @@ dialog.sheet {
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   background: var(--dan-paper);
   color: var(--dan-ink);
-  overflow: hidden;
+  /* clip keeps sticky/absolute descendants and roll animations inside the drawer. */
+  overflow: clip;
+  overscroll-behavior: contain;
   box-shadow: var(--shadow-float);
+}
+
+dialog.sheet .sheet-body {
+  max-height: inherit;
+  overflow: clip;
+}
+
+dialog.sheet .sheet-scroll {
+  isolation: isolate;
+  background: var(--dan-paper);
+  overflow-x: clip;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Keep scrolled content from painting into the fixed cup header or past the sheet. */
+  contain: paint;
 }
 
 dialog.sheet[open] {
@@ -963,11 +980,9 @@ dialog:not(.sheet)[open]::backdrop {
  * mist over warm paper so the drink reads as the hero.
  */
 .drink-builder-band {
-  /* Stay in view while choices scroll, so the WebGL cup is not cleared off-screen. */
-  position: sticky;
-  top: 0;
-  z-index: 4;
-  min-height: 17.5rem;
+  /* Fixed header of the sheet (not sticky inside the scroller). */
+  z-index: 2;
+  min-height: 16.5rem;
   background:
     radial-gradient(120% 90% at 50% 12%, color-mix(in oklab, var(--dan-accent) 18%, transparent), transparent 55%),
     linear-gradient(165deg, color-mix(in oklab, var(--dan-paper-raised) 70%, #dfe8f2) 0%, var(--dan-paper) 48%, color-mix(in oklab, var(--dan-accent) 10%, var(--dan-paper)) 100%);
@@ -977,9 +992,9 @@ dialog:not(.sheet)[open]::backdrop {
 .drink-builder {
   position: relative;
   display: grid;
-  min-height: 17.5rem;
+  min-height: 16.5rem;
   place-items: center;
-  padding: 1.25rem 1rem 1.75rem;
+  padding: 1.5rem 1rem 1.25rem;
 }
 
 .drink-builder__glow {
@@ -996,8 +1011,8 @@ dialog:not(.sheet)[open]::backdrop {
 .drink-builder__canvas {
   position: relative;
   z-index: 1;
-  width: min(100%, 18rem);
-  height: 14.5rem;
+  width: min(100%, 19rem);
+  height: 15rem;
   touch-action: none;
 }
 
@@ -1011,22 +1026,6 @@ dialog:not(.sheet)[open]::backdrop {
 
 .drink-builder__canvas canvas:active {
   cursor: grabbing;
-}
-
-.drink-builder__hint {
-  position: absolute;
-  right: 0;
-  bottom: 0.55rem;
-  left: 0;
-  z-index: 1;
-  margin: 0;
-  text-align: center;
-  font-family: var(--font-display);
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: color-mix(in oklab, var(--dan-ink-soft) 88%, transparent);
 }
 
 .drink-fallback {
@@ -1145,11 +1144,11 @@ dialog:not(.sheet)[open]::backdrop {
 @media (min-width: 40rem) {
   .drink-builder-band,
   .drink-builder {
-    min-height: 19rem;
+    min-height: 18rem;
   }
 
   .drink-builder__canvas {
-    height: 16rem;
+    height: 15.5rem;
   }
 }
 

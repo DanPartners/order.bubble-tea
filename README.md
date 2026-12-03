@@ -12,7 +12,7 @@ It has its own look (RK, 2 Dec 2026, DAN-100): warm paper, white cards, the shop
 
 ### 3D drink builder
 
-Drink-like items (detected from option groups and names, with an override hook in `src/lib/drink-visuals.ts`) open a live cup at the top of the dish sheet: liquid colour from the drink name, size / ice / sugar from choices, pearls and toppings that drop in as they are ticked. Drag to spin, pinch or scroll to zoom; on release the view eases back. Three.js is lazy-loaded, pixel ratio is capped, and a static cup is used when WebGL is missing or motion is reduced. Showcase with the bubble tea demo at `/pearl-party`.
+Drink-like items (detected from option groups and names, with an override hook in `src/lib/drink-visuals.ts`) open a live cup at the top of the dish sheet: liquid colour from the drink name, size / ice / sugar from choices, pearls and toppings that drop in as they are ticked. Orbit and zoom stay available on the canvas; on release the view eases back. Three.js is lazy-loaded, pixel ratio is capped, and a static cup is used when WebGL is missing or motion is reduced. Showcase with the bubble tea demo at `/pearl-party`.
 
 ## Run
 
