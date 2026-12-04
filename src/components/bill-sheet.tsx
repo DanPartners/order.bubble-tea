@@ -3,7 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { loadOrder } from "@/lib/api";
+import { LineCup } from "@/cup/line-cup";
 import { count, lines, total } from "@/lib/basket";
+import { lineLook } from "@/lib/drink-visuals";
 import { followOrder } from "@/lib/follow";
 import { formatPence, primaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -306,7 +308,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
     </span>
   );
   const body = placed ? (
-    <PayingView shop={shop} placed={placed} stamp={stamp} />
+    <PayingView shop={shop} menu={menu} placed={placed} stamp={stamp} />
   ) : (
     <Checkout shop={shop} menu={menu} bill={{ open: state === "open", scroller, onPlaced }} />
   );
@@ -409,7 +411,7 @@ export function BillSheet({ shop, menu, wide, startOpen = false }: { shop: Shop;
  * shop's card order was paid before it was sent (DAN-110), so it has no way
  * to pay here.
  */
-function PayingView({ shop, placed, stamp }: { shop: Shop; placed: Placed; stamp: "paid" | "sent" | null }) {
+function PayingView({ shop, menu, placed, stamp }: { shop: Shop; menu: Menu; placed: Placed; stamp: "paid" | "sent" | null }) {
   const { t, locale } = useI18n();
   const { order, token } = placed;
   const toPay = order.status === "awaiting_payment" && order.payment.method === "card";
@@ -434,15 +436,20 @@ function PayingView({ shop, placed, stamp }: { shop: Shop; placed: Placed; stamp
           </p>
         </div>
         <ul className="mt-3 divide-y divide-dashed divide-slip-ink/20 border-y border-dashed border-slip-ink/25">
-          {order.lines.map((line, at) => (
-            <li key={at} className="flex items-start justify-between gap-3 py-2.5">
-              <span className="min-w-0">
-                <span className="font-display tabular-nums">{line.qty} ×</span> {primaryName(line.nameEn, line.nameZh, locale)}
-                {line.options?.length ? <span className="block type-hint text-ink-soft">{line.options.map((option) => primaryName(option.nameEn, option.nameZh, locale)).join(" · ")}</span> : null}
-              </span>
-              <span className="shrink-0 font-display tabular-nums">{formatPence(line.totalPence ?? line.unitPricePence * line.qty)}</span>
-            </li>
-          ))}
+          {order.lines.map((line, at) => {
+            // A drink keeps its cup beside it, as it was built (DAN-120).
+            const cup = lineLook(menu.items, line);
+            return (
+              <li key={at} className="flex items-start gap-3 py-2.5">
+                {cup ? <LineCup look={cup} /> : null}
+                <span className="min-w-0 flex-1">
+                  <span className="font-display tabular-nums">{line.qty} ×</span> {primaryName(line.nameEn, line.nameZh, locale)}
+                  {line.options?.length ? <span className="block type-hint text-ink-soft">{line.options.map((option) => primaryName(option.nameEn, option.nameZh, locale)).join(" · ")}</span> : null}
+                </span>
+                <span className="shrink-0 font-display tabular-nums">{formatPence(line.totalPence ?? line.unitPricePence * line.qty)}</span>
+              </li>
+            );
+          })}
         </ul>
         {/* Only a card order still to be paid has a way to pay here: a bank transfer's details are on the order's own page, and an order paid at the shop is paid there. */}
         {toPay ? (

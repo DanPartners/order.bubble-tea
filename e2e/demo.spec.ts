@@ -293,6 +293,9 @@ test.describe("the demo shops", () => {
     const lines = page.getByTestId("checkout-line");
     await expect(lines).toHaveCount(2);
     for (const named of ["Large", "50% sugar", "Less ice", "Pearls", "Egg pudding"]) await expect(lines.first()).toContainText(named);
+    // Each drink has its cup beside its line, as it was built (DAN-120): the large one, and the one as it comes.
+    await expect(lines.first().getByTestId("line-cup")).toHaveAttribute("data-size", "large");
+    await expect(lines.nth(1).getByTestId("line-cup")).toHaveAttribute("data-size", "regular");
     await onToPay(page, "Mei", phone());
     await payWithWallet(page);
 

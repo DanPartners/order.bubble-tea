@@ -420,6 +420,18 @@ export function drinkTint(look: DrinkVisualState): string {
   return liquid.streaks ? mixHex(liquid.top, liquid.streaks, 0.4) : liquid.top;
 }
 
+/**
+ * The cup of a line of an order, as it was built: the item on the menu with
+ * the choices the line names. Null when the item is no drink the site
+ * draws, or has left the menu.
+ */
+export function lineLook(items: MenuItem[], line: { number: number; options?: { choiceId?: string }[] }, config: DrinkVisualConfig = DEFAULT_DRINK_VISUAL_CONFIG): DrinkVisualState | null {
+  const item = items.find((candidate) => candidate.number === line.number);
+  if (!item || !isDrinkBuilderItem(item, config)) return null;
+  const chosen = (line.options ?? []).flatMap((option) => (option.choiceId ? [option.choiceId] : []));
+  return resolveDrinkVisual(item, chosen, config);
+}
+
 /** What part of the cup a group of choices is about. */
 export type DrinkAspect = "size" | "sugar" | "ice" | "toppings";
 

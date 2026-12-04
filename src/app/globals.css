@@ -1182,6 +1182,27 @@ dialog.studio[data-closing] .studio__paper {
   }
 }
 
+/* A drink's cup beside its line on the bill: small, on the drink's own colour. */
+.line-cup {
+  position: relative;
+  display: block;
+  width: 3rem;
+  height: 3.75rem;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  background:
+    radial-gradient(70% 55% at 50% 58%, color-mix(in oklab, var(--color-slip) 80%, transparent) 0%, transparent 100%),
+    linear-gradient(180deg, color-mix(in oklab, var(--drink) 34%, var(--color-slip)), color-mix(in oklab, var(--drink) 16%, var(--color-slip)));
+}
+.line-cup .cup-picture {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  height: 100%;
+  translate: -50% 0;
+}
+
 /*
  * The card's cup on its way to the studio's stage. It is outside the paper,
  * which is moving, and is placed where the live cup will stand.

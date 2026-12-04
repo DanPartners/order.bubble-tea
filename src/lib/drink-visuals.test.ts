@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { choiceSwatch, drinkTint, drinkVisualKey, groupAspect, isDrinkBuilderItem, mixHex, resolveDrinkVisual, type DrinkVisualConfig } from "./drink-visuals";
+import { choiceSwatch, drinkTint, drinkVisualKey, groupAspect, isDrinkBuilderItem, lineLook, mixHex, resolveDrinkVisual, type DrinkVisualConfig } from "./drink-visuals";
 import type { MenuItem, OptionGroup } from "./types";
 
 function drink(partial: Partial<MenuItem> & Pick<MenuItem, "nameEn">, options?: OptionGroup[]): MenuItem {
@@ -238,6 +238,27 @@ describe("the colour that stands for a drink (DAN-120)", () => {
     expect(look.liquid.streaks).toBeDefined();
     expect(drinkTint(look)).toBe(mixHex(look.liquid.top, look.liquid.streaks!, 0.4));
     expect(drinkTint(look)).not.toBe(look.liquid.top);
+  });
+});
+
+describe("the cup of a line of an order (DAN-120)", () => {
+  const taro = drink({ nameEn: "Taro Milk Tea", nameZh: "香芋奶茶", number: 3 }, pearlPartyOptions);
+  const cake = drink({ nameEn: "Egg Tart", number: 20 });
+
+  it("is the item's cup with the choices the line names", () => {
+    const look = lineLook([cake, taro], { number: 3, options: [{ choiceId: "large" }, { choiceId: "sugar-50" }] });
+    expect(look).toEqual(resolveDrinkVisual(taro, ["large", "sugar-50"]));
+    expect(look?.size).toBe("large");
+  });
+
+  it("is the drink as it comes where the line names no choices, as an older cloud's does not", () => {
+    expect(lineLook([taro], { number: 3 })).toEqual(resolveDrinkVisual(taro, []));
+    expect(lineLook([taro], { number: 3, options: [{}] })).toEqual(resolveDrinkVisual(taro, []));
+  });
+
+  it("is nothing for an item that is no drink, or has left the menu", () => {
+    expect(lineLook([cake, taro], { number: 20 })).toBeNull();
+    expect(lineLook([cake, taro], { number: 99 })).toBeNull();
   });
 });
 

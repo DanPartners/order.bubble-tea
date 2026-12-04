@@ -17,6 +17,8 @@ import { prefersStill } from "@/lib/use-media";
 import { ALLERGENS_GROUP, applying, carriedIn, nameOf, namesIn, sentenceOf } from "@/lib/constraints";
 import { firstProblemStep, nextStep, placeIn, previousStep, reachable, stepForError, stepNamed, stepOfProblem, stepsFor, type Problem } from "@/lib/checkout-steps";
 import { backToStep, goToStep, replaceStep, useStepName } from "@/lib/use-checkout-step";
+import { LineCup } from "@/cup/line-cup";
+import { isDrinkBuilderItem, resolveDrinkVisual } from "@/lib/drink-visuals";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { BillButton, BillFoot } from "./bill-foot";
@@ -452,13 +454,17 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
                   // The shop's line, where it has priced the order: the add-ons on the item are its to say.
                   const shops = leaving ? undefined : priced?.lines[order.indexOf(line)];
                   const onDish = shops?.addons ?? [];
-                  const thumb = photoUrl(item.photo, "thumb");
+                  // A drink has its cup beside it, as it was built (DAN-120); anything else its photo, or its number.
+                  const cup = isDrinkBuilderItem(item) ? resolveDrinkVisual(item, line.choices.map((choice) => choice.id)) : null;
+                  const thumb = cup ? null : photoUrl(item.photo, "thumb");
                   return (
                     // A line printed on: it feeds out (DAN-101). Going, it fades as its space closes, and is not to be used.
                     <li key={key} className={leaving ? "line-leaving" : "print-in"} data-testid={leaving ? undefined : "checkout-line"} inert={leaving} aria-hidden={leaving || undefined}>
                       <Collapse open={!leaving}>
                         <div className="flex gap-3 py-3">
-                          {thumb ? (
+                          {cup ? (
+                            <LineCup look={cup} />
+                          ) : thumb ? (
                             // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already
                             <img src={thumb} alt="" className="size-12 shrink-0 rounded-xl object-cover" />
                           ) : (
