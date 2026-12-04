@@ -241,7 +241,7 @@ test.describe("the demo shops", () => {
     await page.getByTestId("choose-3").click();
     const sheet = page.getByTestId("dish-chooser");
     // Premium template: the cup builder replaces the dish photo for drinks.
-    await expect(sheet.getByTestId("drink-builder")).toBeVisible();
+    await expect(sheet.getByTestId("cup-live")).toBeVisible();
     await expect(sheet.getByRole("img", { name: "Taro Milk Tea" })).toBeVisible();
     await expect(sheet.getByTestId("chooser-allergens")).toContainText("Milk");
     // The price on the button is drawn as wide as it is: measured before the sheet was open, it was drawn 0 wide.

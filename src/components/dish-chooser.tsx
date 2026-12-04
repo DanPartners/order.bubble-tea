@@ -1,17 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
 import { firstChoices, MAX_QTY } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
-import { isDrinkBuilderItem } from "@/lib/drink-visuals";
+import { CupLive } from "@/cup/cup-live";
+import { isDrinkBuilderItem, resolveDrinkVisual } from "@/lib/drink-visuals";
 import { amountLabel, formatPence, plusPence, primaryName, secondaryName } from "@/lib/format";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
 import type { Addon, Menu, MenuItem } from "@/lib/types";
 import { prefersStill } from "@/lib/use-media";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { Roll } from "@/stageshow/kit/motion/Roll";
-import { DrinkBuilder } from "./drink-builder/drink-builder";
 import { Button, CloseIcon, IconButton, MinusIcon, Notice, PlusIcon } from "./ui";
 
 /**
@@ -95,15 +95,16 @@ export function DishChooser({
   const name = primaryName(item.nameEn, item.nameZh, locale);
   const photo = photoFailed ? null : photoUrl(item.photo, "large");
   const drinkBuilder = isDrinkBuilderItem(item);
+  const look = useMemo(() => resolveDrinkVisual(item, options), [item, options]);
   const parts = (menu?.items ?? []).filter((entry) => item.includes.some((include) => include.number === entry.number));
   const choice = "flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl border border-rule bg-card px-3.5 py-2.5 transition-colors duration-150 has-checked:border-accent has-checked:bg-accent-tint has-disabled:cursor-default";
 
   // A photo gets the room a picture needs; without one, a band in the shop's colour, so the choices come sooner.
   // A drink gets its cup, which stays above the choices rather than scrolling away with them.
   const hero = (
-    <div className={`relative overflow-hidden ${drinkBuilder ? "drink-builder-band shrink-0" : `bg-accent-tint ${photo ? "aspect-[16/10]" : "h-32"}`}`}>
+    <div className={`relative overflow-hidden ${drinkBuilder ? "cup-band shrink-0" : `bg-accent-tint ${photo ? "aspect-[16/10]" : "h-32"}`}`}>
       {drinkBuilder ? (
-        <DrinkBuilder item={item} selectedOptions={options} label={name} active={opened} />
+        <CupLive look={look} label={name} />
       ) : photo ? (
         <>
           {/* The same picture, soft and wide, behind it: a small photo sits in it rather than being stretched to the edges. */}

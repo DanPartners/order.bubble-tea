@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { isDrinkBuilderItem, resolveDrinkVisual, type DrinkVisualConfig } from "./drink-visuals";
+import { drinkVisualKey, isDrinkBuilderItem, resolveDrinkVisual, type DrinkVisualConfig } from "./drink-visuals";
 import type { MenuItem, OptionGroup } from "./types";
 
 function drink(partial: Partial<MenuItem> & Pick<MenuItem, "nameEn">, options?: OptionGroup[]): MenuItem {
@@ -88,44 +90,104 @@ describe("isDrinkBuilderItem", () => {
 });
 
 describe("resolveDrinkVisual", () => {
-  it("colours taro milk tea and drops pearls and pudding", () => {
+  it("colours taro milk tea and adds pearls and pudding", () => {
     const item = drink({ nameEn: "Taro Milk Tea", nameZh: "香芋奶茶" }, pearlPartyOptions);
     const visual = resolveDrinkVisual(item, ["large", "sugar-50", "ice-less", "pearls", "pudding"]);
     expect(visual.isDrink).toBe(true);
-    expect(visual.liquidColor).toBe("#9b6b9e");
+    expect(visual.liquid.opacity).toBe(1);
+    expect(visual.liquid.bottom).toMatch(/^#[0-9a-f]{6}$/);
     expect(visual.style).toBe("milk");
     expect(visual.size).toBe("large");
     expect(visual.sugar).toBe(0.5);
-    expect(visual.ice).toBe(0.35);
-    expect(visual.toppings.map((entry) => entry.kind).sort()).toEqual(["pearl", "pudding"]);
-    expect(visual.foam).toBe(false);
+    expect(visual.ice).toBe(0.5);
+    expect(visual.toppings.map((entry) => entry.kind)).toEqual(["pearl", "pudding"]);
+    expect(visual.foam).toBe(0);
   });
 
-  it("turns cheese foam into a foam layer", () => {
+  it("reads the name before the description (DAN-120)", () => {
+    // The description speaks of brown sugar pearls; the drink is a milk tea, and was drawn as brown sugar.
+    const classic = drink({ nameEn: "Classic Pearl Milk Tea", nameZh: "珍珠奶茶", descriptionEn: "Black tea shaken with milk, over chewy brown sugar pearls." }, pearlPartyOptions);
+    const brown = drink({ nameEn: "Brown Sugar Pearl Milk", nameZh: "黑糖珍珠鮮奶" }, pearlPartyOptions);
+    const none = ["regular", "sugar-100", "ice-normal"];
+    expect(resolveDrinkVisual(classic, none).liquid.streaks).toBeUndefined();
+    expect(resolveDrinkVisual(brown, none).liquid.streaks).toBeDefined();
+    expect(resolveDrinkVisual(classic, none).liquid.top).not.toBe(resolveDrinkVisual(brown, none).liquid.top);
+  });
+
+  it("asks the description when the name says nothing of the drink", () => {
+    const item = drink({ nameEn: "House Special", nameZh: "招牌", descriptionEn: "Taro and fresh milk." }, pearlPartyOptions);
+    expect(resolveDrinkVisual(item, []).liquid.top).toBe(resolveDrinkVisual(drink({ nameEn: "Taro Milk" }, pearlPartyOptions), []).liquid.top);
+  });
+
+  it("gives a drink what its name says it comes with, and adds to it when more is chosen", () => {
+    const classic = drink({ nameEn: "Classic Pearl Milk Tea", nameZh: "珍珠奶茶" }, pearlPartyOptions);
+    expect(resolveDrinkVisual(classic, []).toppings).toMatchObject([{ key: "own:pearl", kind: "pearl", amount: 1 }]);
+    expect(resolveDrinkVisual(classic, ["pearls"]).toppings).toMatchObject([{ key: "own:pearl", kind: "pearl", amount: 2 }]);
+    const matcha = drink({ nameEn: "Matcha Red Bean Latte", nameZh: "抹茶紅豆鮮奶" }, pearlPartyOptions);
+    const look = resolveDrinkVisual(matcha, []);
+    expect(look.toppings.map((entry) => entry.kind)).toEqual(["bean"]);
+    // Matcha poured over milk: two colours, meeting in a line.
+    expect(look.liquid.top).not.toBe(look.liquid.bottom);
+    expect(look.liquid.soft).toBeLessThan(0.5);
+    const sago = drink({ nameEn: "Mango Pomelo Sago", nameZh: "楊枝甘露" }, pearlPartyOptions);
+    expect(resolveDrinkVisual(sago, []).toppings.map((entry) => entry.kind)).toEqual(["bean", "sago"]);
+    expect(resolveDrinkVisual(sago, []).style).toBe("smoothie");
+  });
+
+  it("puts lemon in a tea as slices, not as the colour of the tea", () => {
+    const item = drink({ nameEn: "Fresh Lemon Black Tea", nameZh: "鮮檸檬紅茶" }, pearlPartyOptions);
+    const tea = drink({ nameEn: "Black Tea", nameZh: "紅茶" }, pearlPartyOptions);
+    const look = resolveDrinkVisual(item, []);
+    expect(look.toppings.map((entry) => entry.kind)).toEqual(["slice"]);
+    expect(look.liquid).toEqual(resolveDrinkVisual(tea, []).liquid);
+    expect(look.liquid.opacity).toBeLessThan(0.7);
+  });
+
+  it("turns cheese foam into a cap of foam, chosen or in the name", () => {
     const item = drink({ nameEn: "Jasmine Green Tea", nameZh: "茉莉绿茶" }, pearlPartyOptions);
     const visual = resolveDrinkVisual(item, ["regular", "sugar-100", "ice-normal", "cheese-foam"]);
-    expect(visual.foam).toBe(true);
+    expect(visual.foam).toBe(1);
     expect(visual.toppings).toHaveLength(0);
     expect(visual.style).toBe("tea");
+    const named = drink({ nameEn: "Cheese Foam Jasmine", nameZh: "芝士奶蓋茉莉綠茶" }, pearlPartyOptions);
+    expect(resolveDrinkVisual(named, []).foam).toBe(1);
+    // The foam's 奶 does not make the tea under it milky.
+    expect(resolveDrinkVisual(named, []).liquid.opacity).toBeLessThan(0.7);
   });
 
-  it("applies choice colour overrides", () => {
+  it("applies the shop's overrides, a choice's over an item's", () => {
     const item = drink({ nameEn: "House Tea", nameZh: "店茶" }, pearlPartyOptions);
     const config: DrinkVisualConfig = {
       choices: { regular: { liquidColor: "#112233" } },
       items: { "item-1": { liquidColor: "#445566" } },
     };
-    const visual = resolveDrinkVisual(item, ["regular", "sugar-100", "ice-normal"], config);
-    // Choice override wins over the item base once that choice is selected.
-    expect(visual.liquidColor).toBe("#112233");
+    expect(resolveDrinkVisual(item, ["sugar-100"], config).liquid.top).toBe("#445566");
+    expect(resolveDrinkVisual(item, ["regular", "sugar-100", "ice-normal"], config).liquid).toMatchObject({ top: "#112233", bottom: "#112233" });
   });
 
-  it("maps no ice and no sugar", () => {
+  it("maps no ice and no sugar, and reads every sugar figure whole", () => {
     const item = drink({ nameEn: "Lemon Tea", nameZh: "柠檬茶" }, pearlPartyOptions);
     const visual = resolveDrinkVisual(item, ["regular", "sugar-0", "ice-none"]);
     expect(visual.size).toBe("regular");
     expect(visual.ice).toBe(0);
     expect(visual.sugar).toBe(0);
-    expect(visual.liquidColor).toBe("#e8d44a");
+    expect(resolveDrinkVisual(item, ["sugar-50"]).sugar).toBe(0.5);
+    expect(resolveDrinkVisual(item, ["sugar-100"]).sugar).toBe(1);
+  });
+
+  it("gives the same key to the same look, and another to another", () => {
+    const item = drink({ nameEn: "Taro Milk Tea", nameZh: "香芋奶茶" }, pearlPartyOptions);
+    const a = drinkVisualKey(resolveDrinkVisual(item, ["regular", "pearls"]));
+    expect(drinkVisualKey(resolveDrinkVisual(item, ["pearls", "regular"]))).toBe(a);
+    expect(drinkVisualKey(resolveDrinkVisual(item, ["large", "pearls"]))).not.toBe(a);
+    expect(drinkVisualKey(resolveDrinkVisual(item, ["regular"]))).not.toBe(a);
+  });
+});
+
+describe("the patterns", () => {
+  it("use no lookbehind, which Safari before 16.4 cannot parse (DAN-120)", () => {
+    const source = readFileSync(join(__dirname, "drink-visuals.ts"), "utf8");
+    // The pattern is spelt in two halves so that this file passes its own test.
+    expect(source).not.toMatch(new RegExp("\\(\\?" + "<[=!]"));
   });
 });
