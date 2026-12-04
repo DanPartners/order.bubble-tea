@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
 import { add, countOf, extrasFor, MAX_QTY, plain } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
+import { isDrinkBuilderItem } from "@/lib/drink-visuals";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { useLocal, writeLocal } from "@/lib/storage";
@@ -15,6 +16,7 @@ import { useTable } from "@/lib/table";
 import type { Addon, Category, Menu, MenuItem, Shop } from "@/lib/types";
 import { BillSheet, useBillOpen } from "./bill-sheet";
 import { DishChooser } from "./dish-chooser";
+import { DrinkStudio } from "./drink-studio";
 import { Figure } from "./rolling";
 import { ShopFrame } from "./shop-frame";
 import { PlusIcon } from "./ui";
@@ -45,6 +47,7 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   const checkingOut = useBillOpen();
   // While the bill is up on a phone, the menu under it is out of reach.
   const billUp = checkingOut && !wide;
+  const Chooser = choosing && isDrinkBuilderItem(choosing) ? DrinkStudio : DishChooser;
 
   // A shop that has just joined has no menu yet.
   if (menu.items.length === 0) {
@@ -87,7 +90,8 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
       </div>
 
       {choosing ? (
-        <DishChooser
+        // A drink is built in the studio, its cup in view throughout (DAN-120); anything else has the item sheet.
+        <Chooser
           item={choosing}
           menu={menu}
           dishAddons={extrasFor(choosing, menu.addons)}

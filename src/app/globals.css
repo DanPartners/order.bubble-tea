@@ -1072,17 +1072,230 @@ dialog:not(.sheet)[open]::backdrop {
   cursor: grabbing;
 }
 
-/* The cup's band at the top of the item sheet: the shop's colour, very light, behind it. */
-.cup-band {
-  z-index: 2;
-  height: 17rem;
-  background:
-    radial-gradient(90% 70% at 50% 38%, color-mix(in oklab, var(--dan-accent) 16%, var(--dan-paper-raised)), transparent 72%),
-    linear-gradient(180deg, var(--dan-paper-raised), color-mix(in oklab, var(--dan-accent) 9%, var(--dan-paper)));
+/*
+ * The studio (DAN-120): a drink is built on the whole screen. Its cup stays in
+ * view the whole time: above the choices on a phone, beside them on a wider
+ * screen. The paper is solid, so it moves into place and away again as a
+ * sheet does; the dialog itself only holds it.
+ */
+dialog.studio {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dan-ink);
+  overflow: clip;
+  overscroll-behavior: contain;
 }
 
-.cup-band .cup-live {
+dialog.studio::backdrop {
+  background: rgb(20 14 10 / 45%);
+  animation: dan-dim 0.25s ease backwards;
+}
+
+dialog.studio[data-closing] {
+  pointer-events: none;
+}
+
+dialog.studio[data-closing]::backdrop {
+  animation: dan-dim-out 0.28s ease forwards;
+}
+
+.studio__paper {
+  position: relative;
+  display: grid;
+  grid-template:
+    "stage" auto
+    "deck" minmax(0, 1fr)
+    "foot" auto / minmax(0, 1fr);
   height: 100%;
+  background: var(--dan-paper);
+}
+
+dialog.studio[open] .studio__paper {
+  animation: dan-sheet-up 0.42s var(--ease-arrive) backwards;
+}
+
+dialog.studio[data-closing] .studio__paper {
+  animation: dan-sheet-down 0.28s var(--ease-travel) forwards;
+}
+
+.studio__close {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 0.75rem);
+  right: 0.75rem;
+  z-index: 5;
+}
+
+/* The cup's stage: light where the cup stands, the shop's colour around it. */
+.studio__stage {
+  grid-area: stage;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: clamp(15rem, 45dvh, 27rem);
+  /* The deck's rounded top laps over its foot. */
+  padding-bottom: 1.25rem;
+  overflow: clip;
+  background:
+    radial-gradient(62% 46% at 50% 62%, var(--dan-paper-raised) 0%, color-mix(in oklab, var(--dan-paper-raised) 55%, transparent) 55%, transparent 100%),
+    linear-gradient(180deg, color-mix(in oklab, var(--dan-accent) 24%, var(--dan-paper-raised)), color-mix(in oklab, var(--dan-accent) 10%, var(--dan-paper)));
+}
+
+.studio__title {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: calc(env(safe-area-inset-top) + 1rem) 4.25rem 0 1.25rem;
+}
+
+.studio__number {
+  flex: none;
+  margin-top: 0.2rem;
+}
+
+.studio__name {
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.studio__second {
+  margin-top: 0.125rem;
+  font-size: 1rem;
+}
+
+/* Looked at closely the cup runs past its part of the stage: it thins out under the name, and is not cut off. */
+.studio__cup {
+  --foot: 0rem;
+  flex: 1 1 0;
+  min-height: 0;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 2.25rem, #000 calc(100% - var(--foot)), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 2.25rem, #000 calc(100% - var(--foot)), transparent);
+}
+
+.studio__deck {
+  grid-area: deck;
+  position: relative;
+  z-index: 1;
+  min-height: 0;
+  margin-top: -1.25rem;
+  overflow-x: clip;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--dan-paper);
+  box-shadow:
+    0 -1px 0 var(--dan-rule),
+    0 -14px 24px -20px rgb(74 52 28 / 0.4);
+}
+
+/* What is in the cup so far: it stays at the top of the deck while the choices scroll under it. */
+.studio__strip {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 0.625rem 0 0.5rem;
+  border-bottom: 1px solid var(--color-rule-faint);
+  background: var(--dan-paper);
+}
+
+/* Its cells run off the sides where there are more than fit, and thin out there. */
+.studio__cells {
+  padding-inline: 0.75rem;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 0.75rem, #000 calc(100% - 0.75rem), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 0.75rem, #000 calc(100% - 0.75rem), transparent);
+}
+
+/* A group of choices starts below the strip when it is scrolled to. */
+.studio__step {
+  scroll-margin-top: 4.75rem;
+}
+
+.studio__foot {
+  grid-area: foot;
+  position: relative;
+  z-index: 2;
+  padding: 0.625rem 1rem calc(env(safe-area-inset-bottom) + 0.75rem);
+  border-top: 1px solid var(--dan-rule);
+  background: var(--dan-paper);
+}
+
+/* A wider screen, or a phone on its side: the cup on the left for the whole height, the choices beside it. */
+@media (width >= 60rem), (orientation: landscape) and (height < 32rem) and (width >= 40rem) {
+  .studio__paper {
+    grid-template:
+      "stage deck" minmax(0, 1fr)
+      "stage foot" auto / minmax(0, 1fr) clamp(22rem, 42%, 31rem);
+  }
+
+  dialog.studio[open] .studio__paper {
+    animation: dan-sheet-in 0.28s var(--ease-arrive) backwards;
+  }
+
+  dialog.studio[data-closing] .studio__paper {
+    animation: dan-sheet-out 0.2s var(--ease-travel) forwards;
+  }
+
+  .studio__stage {
+    height: auto;
+    padding-bottom: clamp(0.75rem, 4dvh, 2.75rem);
+  }
+
+  /* Nothing laps over the cup's foot here, so its shadow thins out too. */
+  .studio__cup {
+    --foot: 1.75rem;
+  }
+
+  .studio__deck {
+    margin-top: 0;
+    border-radius: 0;
+    box-shadow: -1px 0 0 var(--dan-rule);
+  }
+
+  .studio__foot {
+    box-shadow: -1px 0 0 var(--dan-rule);
+  }
+
+  /* The close button sits over the strip's end. */
+  .studio__strip {
+    padding-right: 4.25rem;
+  }
+}
+
+@media (width >= 60rem) {
+  .studio__title {
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 2.5rem 2.75rem 0;
+  }
+
+  .studio__number {
+    margin-top: 0;
+  }
+
+  .studio__name {
+    max-width: 14ch;
+    font-size: clamp(2.5rem, 4.4vw, 4rem);
+    line-height: 0.98;
+    letter-spacing: -0.03em;
+  }
+
+  .studio__second {
+    margin-top: 0.5rem;
+    font-size: 1.375rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

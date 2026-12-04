@@ -410,6 +410,43 @@ export function resolveDrinkVisual(item: MenuItem, selectedIds: string[], config
   };
 }
 
+/** What part of the cup a group of choices is about. */
+export type DrinkAspect = "size" | "sugar" | "ice" | "toppings";
+
+const toppingsOf = (look: DrinkVisualState) => `${look.foam}|${look.toppings.map((entry) => `${entry.kind}${entry.color}${entry.amount}`).join(",")}`;
+
+/**
+ * What a group of choices changes about the cup, found by trying each choice
+ * on its own: a group none of whose choices change anything the cup shows is
+ * about nothing (null).
+ */
+export function groupAspect(item: MenuItem, group: OptionGroup, config: DrinkVisualConfig = DEFAULT_DRINK_VISUAL_CONFIG): DrinkAspect | null {
+  const plain = resolveDrinkVisual(item, [], config);
+  const seen: Record<DrinkAspect, number> = { size: 0, sugar: 0, ice: 0, toppings: 0 };
+  for (const choice of group.choices) {
+    const look = resolveDrinkVisual(item, [choice.id], config);
+    if (look.size !== plain.size) seen.size += 1;
+    if (look.sugar !== plain.sugar) seen.sugar += 1;
+    if (look.ice !== plain.ice) seen.ice += 1;
+    if (toppingsOf(look) !== toppingsOf(plain)) seen.toppings += 1;
+  }
+  const order: DrinkAspect[] = ["size", "sugar", "ice", "toppings"];
+  const most = order.reduce((best, aspect) => (seen[aspect] > seen[best] ? aspect : best), order[0]);
+  return seen[most] > 0 ? most : null;
+}
+
+/** The colour a choice puts in the cup (a topping's, or foam's), for a dot beside its name; null when it adds nothing to see. */
+export function choiceSwatch(item: MenuItem, choice: OptionChoice, config: DrinkVisualConfig = DEFAULT_DRINK_VISUAL_CONFIG): string | null {
+  const plain = resolveDrinkVisual(item, [], config);
+  const look = resolveDrinkVisual(item, [choice.id], config);
+  if (look.foam > plain.foam) return look.foamColor;
+  for (const topping of look.toppings) {
+    const before = plain.toppings.find((entry) => entry.key === topping.key);
+    if (!before || before.amount < topping.amount) return topping.color;
+  }
+  return null;
+}
+
 /** One string for one look: two cups with the same key are drawn the same. */
 export function drinkVisualKey(visual: DrinkVisualState): string {
   const { liquid } = visual;

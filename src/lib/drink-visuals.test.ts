@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { drinkVisualKey, isDrinkBuilderItem, resolveDrinkVisual, type DrinkVisualConfig } from "./drink-visuals";
+import { choiceSwatch, drinkVisualKey, groupAspect, isDrinkBuilderItem, resolveDrinkVisual, type DrinkVisualConfig } from "./drink-visuals";
 import type { MenuItem, OptionGroup } from "./types";
 
 function drink(partial: Partial<MenuItem> & Pick<MenuItem, "nameEn">, options?: OptionGroup[]): MenuItem {
@@ -181,6 +181,48 @@ describe("resolveDrinkVisual", () => {
     expect(drinkVisualKey(resolveDrinkVisual(item, ["pearls", "regular"]))).toBe(a);
     expect(drinkVisualKey(resolveDrinkVisual(item, ["large", "pearls"]))).not.toBe(a);
     expect(drinkVisualKey(resolveDrinkVisual(item, ["regular"]))).not.toBe(a);
+  });
+});
+
+describe("what a group of choices is about (DAN-120)", () => {
+  const item = drink({ nameEn: "Taro Milk Tea", nameZh: "香芋奶茶" }, pearlPartyOptions);
+  const group = (id: string) => pearlPartyOptions.find((entry) => entry.id === id)!;
+
+  it("reads each group for the part of the cup its choices change", () => {
+    expect(groupAspect(item, group("size"))).toBe("size");
+    expect(groupAspect(item, group("sugar"))).toBe("sugar");
+    expect(groupAspect(item, group("ice"))).toBe("ice");
+    expect(groupAspect(item, group("toppings"))).toBe("toppings");
+  });
+
+  it("is about nothing where no choice changes the cup", () => {
+    const straw: OptionGroup = {
+      id: "straw",
+      nameEn: "Straw",
+      nameZh: "",
+      kind: "one",
+      choices: [
+        { id: "paper", nameEn: "Paper", nameZh: "", pricePence: 0, allergens: [] },
+        { id: "none", nameEn: "No straw", nameZh: "", pricePence: 0, allergens: [] },
+      ],
+    };
+    expect(groupAspect(drink({ nameEn: "Taro Milk Tea" }, [...pearlPartyOptions, straw]), straw)).toBeNull();
+  });
+
+  it("gives a topping the colour it puts in the cup, and other choices none", () => {
+    const [pearls, pudding, foam] = group("toppings").choices;
+    expect(choiceSwatch(item, pearls)).toMatch(/^#[0-9a-f]{6}$/);
+    expect(choiceSwatch(item, pudding)).not.toBe(choiceSwatch(item, pearls));
+    expect(choiceSwatch(item, foam)).toBe(resolveDrinkVisual(item, []).foamColor);
+    expect(choiceSwatch(item, group("size").choices[1])).toBeNull();
+    expect(choiceSwatch(item, group("sugar").choices[1])).toBeNull();
+  });
+
+  it("gives more of what the drink comes with the colour it already has", () => {
+    const pearly = drink({ nameEn: "Classic Pearl Milk Tea", nameZh: "珍珠奶茶" }, pearlPartyOptions);
+    const own = resolveDrinkVisual(pearly, []).toppings.find((entry) => entry.kind === "pearl");
+    expect(own).toBeDefined();
+    expect(choiceSwatch(pearly, group("toppings").choices[0])).toBe(own!.color);
   });
 });
 

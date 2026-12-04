@@ -1,0 +1,436 @@
+"use client";
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CupLive } from "@/cup/cup-live";
+import type { ViewName } from "@/cup/scene";
+import { firstChoices, MAX_QTY } from "@/lib/basket";
+import { carried, ownLabels } from "@/lib/constraints";
+import { choiceSwatch, groupAspect, resolveDrinkVisual, type DrinkAspect } from "@/lib/drink-visuals";
+import { amountLabel, formatPence, plusPence, primaryName, secondaryName } from "@/lib/format";
+import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
+import { ALLERGENS, type Addon, type Menu, type MenuItem } from "@/lib/types";
+import { prefersStill } from "@/lib/use-media";
+import { useConstraintGroups } from "@/lib/use-shop";
+import { Roll } from "@/stageshow/kit/motion/Roll";
+import { useReducedMotion } from "@/stageshow/kit/reduced-motion";
+import { Button, CloseIcon, IconButton, MinusIcon, Notice, PlusIcon } from "./ui";
+
+/** Where the cup is looked at from while a part of it is being chosen. */
+const VIEW_OF: Record<DrinkAspect, ViewName> = { size: "whole", sugar: "sugar", ice: "ice", toppings: "toppings" };
+/** How long the cup is looked at closely after a choice, before it is seen whole again. */
+const LOOK_FOR = 2400;
+/** The lid going back on, before the studio leaves. */
+const SEAL_FOR = 420;
+/** The step for the shop's extras, after the drink's own groups. */
+const EXTRAS = "extras";
+/** How far under the deck's top a group's top must be to count as the one in view: under the strip. */
+const UNDER_STRIP = 96;
+
+type Step = { id: string; name: string; aspect: DrinkAspect | null; value: string };
+
+/** A moment from now: until then the strip keeps the cell it was given, while the deck scrolls to its group. */
+const fromNow = (ms: number) => Date.now() + ms;
+
+/**
+ * A drink, built (DAN-120). The whole screen is given to it: its cup stays in
+ * view the whole time, above the choices on a phone and beside them on a
+ * wider screen, and changes as each choice is made. A strip says what is in
+ * the cup so far, one cell to a group of choices; a cell tapped brings its
+ * group into view. The cup is looked at closely for a moment after a choice
+ * (the syrup, the ice from above with the lid off, the toppings as they drop
+ * in) and is then seen whole again.
+ *
+ * What it asks and answers is the item sheet's (`DishChooser`): one of each
+ * "choose one" group, any of each "choose any" group, the shop's extras, how
+ * many. Each choice says what it adds to the price and the allergens it
+ * brings before it is chosen; the allergens of the drink as built are said
+ * by the button, where the price is.
+ */
+export function DrinkStudio({
+  item,
+  menu,
+  dishAddons,
+  canAdd = true,
+  onAdd,
+  onClose,
+}: {
+  item: MenuItem;
+  menu?: Menu;
+  /** The shop's extras for this drink, for online orders. */
+  dishAddons: Addon[];
+  /** False for a drink sold out, or a shop not taking orders now: it can be looked at, not added. */
+  canAdd?: boolean;
+  onAdd: (choice: { options: string[]; addons: string[]; qty: number }) => void;
+  onClose: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const constraintGroups = useConstraintGroups();
+  const still = useReducedMotion();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const paper = useRef<HTMLFormElement>(null);
+  const deck = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const home = useRef(0);
+  const quietUntil = useRef(0);
+  const sent = useRef(false);
+  const [options, setOptions] = useState<string[]>(() => firstChoices(item));
+  // The ones the shop ticks to begin with. A required one is not the customer's to tick.
+  const [addons, setAddons] = useState<string[]>(() => dishAddons.filter((addon) => addon.auto && !addon.required).map((addon) => addon.id));
+  const [qty, setQty] = useState(1);
+  // The price rolls only once the studio is open: a roll measures its text when it first appears.
+  const [opened, setOpened] = useState(false);
+  // What part of the cup is being looked at closely, if any.
+  const [near, setNear] = useState<DrinkAspect | null>(null);
+  const [pill, setPill] = useState<{ x: number; width: number } | null>(null);
+  const groups = useMemo(() => item.options ?? [], [item.options]);
+  const [active, setActive] = useState<string | null>(() => groups[0]?.id ?? (dishAddons.length ? EXTRAS : null));
+
+  const name = primaryName(item.nameEn, item.nameZh, locale);
+  const second = secondaryName(item.nameEn, item.nameZh, locale);
+  const look = useMemo(() => resolveDrinkVisual(item, options), [item, options]);
+  const aspects = useMemo(() => new Map(groups.map((group) => [group.id, groupAspect(item, group)])), [item, groups]);
+  const parts = (menu?.items ?? []).filter((entry) => item.includes.some((include) => include.number === entry.number));
+  const unit = item.pricePence + groups.flatMap((group) => group.choices).reduce((sum, choice) => sum + (options.includes(choice.id) ? choice.pricePence : 0), 0);
+
+  // The allergens of the drink as built: its own, and those its choices bring.
+  const chosen = groups.flatMap((group) => group.choices).filter((choice) => options.includes(choice.id));
+  const allergens = ALLERGENS.filter((allergen) => item.allergens.includes(allergen) || chosen.some((choice) => choice.allergens.includes(allergen)));
+
+  const several = (names: string[]) => (names.length === 0 ? t("studioNone") : names.length === 1 ? names[0] : t("studioChosen").replace("{n}", String(names.length)));
+  const steps: Step[] = groups.map((group) => ({
+    id: group.id,
+    name: primaryName(group.nameEn, group.nameZh, locale),
+    aspect: aspects.get(group.id) ?? null,
+    value: several(group.choices.filter((choice) => options.includes(choice.id)).map((choice) => primaryName(choice.nameEn, choice.nameZh, locale))),
+  }));
+  if (dishAddons.length > 0) {
+    const taken = dishAddons.filter((addon) => addon.required || addons.includes(addon.id));
+    steps.push({ id: EXTRAS, name: t("addOns"), aspect: null, value: several(taken.map((addon) => primaryName(addon.nameEn, addon.nameZh, locale))) });
+  }
+  const stepIds = steps.map((step) => step.id).join(" ");
+
+  useEffect(() => {
+    const el = dialog.current;
+    if (el && !el.open) el.showModal();
+    const frame = window.requestAnimationFrame(() => setOpened(true));
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(home.current);
+    };
+  }, []);
+
+  // Which group is in view: the last whose top has passed under the strip, or the last of all at the foot of the deck.
+  useEffect(() => {
+    const el = deck.current;
+    if (!el) return;
+    const ids = stepIds.split(" ").filter(Boolean);
+    let frame = 0;
+    const lookNow = () => {
+      frame = 0;
+      if (Date.now() < quietUntil.current) return;
+      const top = el.getBoundingClientRect().top;
+      let current = ids[0] ?? null;
+      for (const id of ids) {
+        const section = el.querySelector<HTMLElement>(`[data-step-of="${id}"]`);
+        if (section && section.getBoundingClientRect().top - top <= UNDER_STRIP) current = id;
+      }
+      if (el.scrollTop > 4 && el.scrollTop + el.clientHeight >= el.scrollHeight - 4) current = ids.at(-1) ?? current;
+      setActive(current);
+    };
+    const scrolled = () => {
+      if (!frame) frame = window.requestAnimationFrame(lookNow);
+    };
+    el.addEventListener("scroll", scrolled, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", scrolled);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [stepIds]);
+
+  // The strip's highlight sits under the cell of the group in view, and the strip scrolls to keep that cell in sight.
+  useLayoutEffect(() => {
+    const container = row.current;
+    const place = () => {
+      const cell = container?.querySelector<HTMLElement>(`[data-step="${active}"]`);
+      if (!container || !cell) return;
+      setPill({ x: cell.offsetLeft, width: cell.offsetWidth });
+      container.scrollTo({ left: cell.offsetLeft - (container.clientWidth - cell.offsetWidth) / 2, behavior: prefersStill() ? "auto" : "smooth" });
+    };
+    place();
+    // Cell widths change once the typeface has loaded, and as their words do.
+    void document.fonts?.ready.then(place);
+    const resized = new ResizeObserver(place);
+    if (container) resized.observe(container);
+    return () => resized.disconnect();
+  }, [active, locale, options, addons]);
+
+  /** Closes the studio the way it came: the paper sinks away, and then the dialog closes, which tells the menu. */
+  const leave = () => {
+    const el = dialog.current;
+    if (!el || !el.open || el.dataset.closing) return;
+    if (prefersStill()) return el.close();
+    el.dataset.closing = "true";
+    let timer = 0;
+    const done = () => {
+      window.clearTimeout(timer);
+      el.removeEventListener("animationend", ended);
+      if (el.open) el.close();
+    };
+    const ended = (event: AnimationEvent) => {
+      if (event.target === paper.current) done();
+    };
+    el.addEventListener("animationend", ended);
+    // Should the animation not run, it still closes.
+    timer = window.setTimeout(done, 400);
+  };
+
+  /** Looks closely at a part of the cup for a moment. With reduced motion the cup is always seen whole. */
+  const attend = (aspect: DrinkAspect | null) => {
+    window.clearTimeout(home.current);
+    if (still || !aspect || VIEW_OF[aspect] === "whole") return setNear(null);
+    setNear(aspect);
+    home.current = window.setTimeout(() => setNear(null), LOOK_FOR);
+  };
+
+  /** A choice made: the strip lights its group, without waiting for the deck to be scrolled. */
+  const touched = (id: string) => {
+    setActive(id);
+    quietUntil.current = fromNow(300);
+    attend(aspects.get(id) ?? null);
+  };
+
+  const pick = (groupId: string, choiceId: string, one: boolean) => {
+    const group = groups.find((entry) => entry.id === groupId);
+    if (!group) return;
+    touched(groupId);
+    const others = options.filter((id) => !group.choices.some((choice) => choice.id === id));
+    if (one) return setOptions([...others, choiceId]);
+    setOptions(options.includes(choiceId) ? options.filter((id) => id !== choiceId) : [...options, choiceId]);
+  };
+
+  const go = (step: Step) => {
+    setActive(step.id);
+    quietUntil.current = fromNow(900);
+    deck.current?.querySelector(`[data-step-of="${step.id}"]`)?.scrollIntoView({ behavior: prefersStill() ? "auto" : "smooth", block: "start" });
+    attend(step.aspect);
+  };
+
+  const choice = "flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl border border-rule bg-card px-3.5 py-2.5 transition-colors duration-150 has-checked:border-accent has-checked:bg-accent-tint has-disabled:cursor-default";
+
+  return (
+    <dialog
+      ref={dialog}
+      className="studio"
+      aria-label={`${item.number} ${name}`}
+      onClose={onClose}
+      onCancel={(event) => {
+        // Escape, or the phone's back gesture: the same way out as the close button.
+        event.preventDefault();
+        leave();
+      }}
+      data-testid="dish-chooser"
+      data-studio
+    >
+      <form
+        ref={paper}
+        method="dialog"
+        className="studio__paper"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!canAdd) return leave();
+          if (sent.current) return;
+          sent.current = true;
+          onAdd({ options, addons, qty });
+          window.clearTimeout(home.current);
+          // A cup left open has its lid put back before it goes.
+          if (near && !still) {
+            setNear(null);
+            window.setTimeout(leave, SEAL_FOR);
+          } else leave();
+        }}
+      >
+        <button type="button" aria-label={t("close")} className="studio__close press grid size-control cursor-pointer place-items-center rounded-full bg-card text-ink shadow-knob" onClick={leave}>
+          <CloseIcon />
+        </button>
+
+        <div className="studio__stage">
+          {/* Its number and name: one short row on a phone, so the cup has the room; set large on a wider screen. */}
+          <header className="studio__title">
+            <span className="studio__number rounded-full bg-card px-2.5 py-0.5 font-display text-sm text-accent-ink">{item.number}</span>
+            <div className="min-w-0">
+              <h2 className="studio__name font-display">{name}</h2>
+              {second ? <p className="studio__second font-zh text-ink-soft">{second}</p> : null}
+            </div>
+          </header>
+          <CupLive className="studio__cup" look={look} view={near ? VIEW_OF[near] : "whole"} sealed={near !== "ice" && near !== "toppings"} label={name} />
+        </div>
+
+        <div ref={deck} className="studio__deck">
+          {steps.length > 0 ? (
+            <nav className="studio__strip" aria-label={t("studioRecipe")} data-testid="studio-recipe">
+              <div ref={row} className="studio__cells no-scrollbar relative flex gap-1 overflow-x-auto">
+                {pill ? <span aria-hidden className="tab-pill absolute top-0 left-0 h-full rounded-2xl bg-accent-tint" style={{ width: pill.width, transform: `translateX(${pill.x}px)` }} /> : null}
+                {steps.map((step) => (
+                  <button
+                    key={step.id}
+                    type="button"
+                    data-step={step.id}
+                    aria-current={step.id === active ? "step" : undefined}
+                    className="press relative z-10 min-w-[5.25rem] shrink-0 cursor-pointer rounded-2xl px-3.5 py-2 text-left"
+                    onClick={() => go(step)}
+                  >
+                    <span className={`block type-label transition-colors duration-200 ${step.id === active ? "text-accent-ink" : "text-ink-soft"}`}>{step.name}</span>
+                    <span className="block max-w-[9.5rem] truncate font-display text-[0.98rem] leading-snug" data-testid={`recipe-${step.id}`}>
+                      {step.value}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </nav>
+          ) : null}
+
+          <div className="mx-auto w-full max-w-[44rem] space-y-6 px-5 pt-4 pb-6">
+            {item.descriptionEn || parts.length > 0 || ownLabels(carried(item), constraintGroups, locale).length > 0 ? (
+              <div>
+                {item.descriptionEn ? <p className="type-lede text-ink-soft">{item.descriptionEn}</p> : null}
+                {parts.length ? (
+                  <p className="mt-2 type-hint text-ink-soft">
+                    {t("setIncludes")}: {parts.map((part) => primaryName(part.nameEn, part.nameZh, locale)).join(", ")}
+                  </p>
+                ) : null}
+                {ownLabels(carried(item), constraintGroups, locale).map((group) => (
+                  <p key={group.id} className="mt-2 text-xs tracking-wide text-accent-ink uppercase">
+                    {group.name}: {group.names.join(" · ")}
+                  </p>
+                ))}
+              </div>
+            ) : null}
+
+            {groups.map((group) => (
+              <fieldset key={group.id} className="studio__step" data-step-of={group.id} data-testid={`group-${group.id}`} disabled={!canAdd}>
+                <legend className="flex w-full items-baseline justify-between gap-2">
+                  <span className="type-sub">
+                    {primaryName(group.nameEn, group.nameZh, locale)}
+                    {secondaryName(group.nameEn, group.nameZh, locale) ? <span className="ml-2 font-zh text-sm font-normal text-ink-soft">{secondaryName(group.nameEn, group.nameZh, locale)}</span> : null}
+                  </span>
+                  <span className="rounded-full bg-paper-deep/70 px-2 py-0.5 type-label text-ink-soft">{t(group.kind === "one" ? "chooseOne" : "chooseAny")}</span>
+                </legend>
+                {/* Side by side where they fit, one to a row on a narrow phone. */}
+                <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
+                  {group.choices.map((option) => {
+                    const swatch = choiceSwatch(item, option);
+                    return (
+                      <label key={option.id} className={choice}>
+                        <input
+                          type={group.kind === "one" ? "radio" : "checkbox"}
+                          name={`${item.id}-${group.id}`}
+                          className="size-5 shrink-0"
+                          checked={options.includes(option.id)}
+                          onChange={() => pick(group.id, option.id, group.kind === "one")}
+                          data-testid={`choice-${option.id}`}
+                        />
+                        <span className="min-w-0 flex-1 leading-tight">
+                          <span className="block font-medium">{primaryName(option.nameEn, option.nameZh, locale)}</span>
+                          {secondaryName(option.nameEn, option.nameZh, locale) ? <span className="block font-zh type-hint text-ink-soft">{secondaryName(option.nameEn, option.nameZh, locale)}</span> : null}
+                          {/* Said before it is chosen: a choice can bring an allergen the drink does not have. */}
+                          {option.allergens.length > 0 ? (
+                            <span className="mt-0.5 block text-xs tracking-wide text-ink-soft uppercase" data-testid={`choice-allergens-${option.id}`}>
+                              {t("allergens")}: {option.allergens.map((allergen) => t(ALLERGEN_KEY[allergen])).join(" · ")}
+                            </span>
+                          ) : null}
+                          {ownLabels(carried(option), constraintGroups, locale).map((carriedGroup) => (
+                            <span key={carriedGroup.id} className="mt-0.5 block text-xs tracking-wide text-accent-ink uppercase" data-testid={`choice-constraints-${option.id}`}>
+                              {carriedGroup.name}: {carriedGroup.names.join(" · ")}
+                            </span>
+                          ))}
+                          {/* What it adds, under its name, so two side by side never squeeze it. */}
+                          {option.pricePence !== 0 ? <span className="mt-0.5 block font-display text-sm text-accent-ink">{plusPence(option.pricePence)}</span> : null}
+                        </span>
+                        {/* The colour it puts in the cup. */}
+                        {swatch ? <span aria-hidden className="size-4 shrink-0 rounded-full ring-1 ring-ink/15" style={{ backgroundColor: swatch }} /> : null}
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            ))}
+
+            {dishAddons.length > 0 ? (
+              <fieldset className="studio__step" data-step-of={EXTRAS} data-testid="chooser-addons" disabled={!canAdd}>
+                <legend className="type-sub">{t("addOns")}</legend>
+                <div className="mt-2 grid gap-2">
+                  {dishAddons.map((addon) => (
+                    <label key={addon.id} className={choice}>
+                      <input
+                        type="checkbox"
+                        className="size-5 shrink-0"
+                        checked={addon.required || addons.includes(addon.id)}
+                        disabled={addon.required}
+                        onChange={() => {
+                          touched(EXTRAS);
+                          setAddons(addons.includes(addon.id) ? addons.filter((id) => id !== addon.id) : [...addons, addon.id]);
+                        }}
+                        data-testid={`addon-${addon.id}`}
+                      />
+                      <span className="min-w-0 flex-1 leading-tight">
+                        <span className="block font-medium">{primaryName(addon.nameEn, addon.nameZh, locale)}</span>
+                        {secondaryName(addon.nameEn, addon.nameZh, locale) ? <span className="block font-zh type-hint text-ink-soft">{secondaryName(addon.nameEn, addon.nameZh, locale)}</span> : null}
+                        {addon.required ? <span className="block type-hint text-ink-soft">{t("included")}</span> : null}
+                      </span>
+                      <span className="shrink-0 font-display text-sm text-ink-soft">{amountLabel(addon)}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="studio__foot">
+          <div className="mx-auto w-full max-w-[44rem]">
+            {/* The drink as built: what it contains is said here, where it is added. */}
+            <p className="mb-2 px-1 type-hint text-ink-soft" aria-live="polite" data-testid="chooser-allergens">
+              {allergens.length > 0 ? (
+                <>
+                  <span className="type-label">{t("allergens")}</span> <span className="text-ink">{allergens.map((allergen) => t(ALLERGEN_KEY[allergen])).join(" · ")}</span>
+                </>
+              ) : (
+                t("noAllergens")
+              )}
+            </p>
+            {canAdd ? (
+              <div className="flex items-center gap-3">
+                <span className="flex items-center gap-1 rounded-full border border-rule bg-card p-1">
+                  <IconButton label={t("remove")} className="size-10 border-0 bg-paper-deep/60" disabled={qty <= 1} onClick={() => setQty(Math.max(1, qty - 1))}>
+                    <MinusIcon />
+                  </IconButton>
+                  <span className="w-8 text-center font-display text-xl tabular-nums" aria-live="polite" data-testid="chooser-qty">
+                    {qty}
+                  </span>
+                  <IconButton label={t("add")} disabled={qty >= MAX_QTY} className="size-10 border-0 bg-paper-deep/60" onClick={() => setQty(Math.min(MAX_QTY, qty + 1))}>
+                    <PlusIcon />
+                  </IconButton>
+                </span>
+                <Button type="submit" variant="accent" className="min-h-14 min-w-0 flex-1 justify-between px-5 text-base whitespace-nowrap" data-testid="chooser-add">
+                  {/* On a narrow phone the short word, so the price is never cut off. */}
+                  <span className="min-[360px]:hidden">{t("add")}</span>
+                  <span className="hidden min-[360px]:inline">{t("addToOrder")}</span>
+                  <span className="tabular-nums" data-testid="chooser-add-price">
+                    {opened ? <Roll>{formatPence(unit * qty)}</Roll> : formatPence(unit * qty)}
+                  </span>
+                </Button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-3">
+                <Notice className="flex-1">{item.soldOut ? t("soldOut") : t("orderingClosed")}</Notice>
+                <Button type="button" variant="line" onClick={leave}>
+                  {t("close")}
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+      </form>
+    </dialog>
+  );
+}

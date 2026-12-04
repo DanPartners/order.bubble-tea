@@ -1,11 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
 import { firstChoices, MAX_QTY } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
-import { CupLive } from "@/cup/cup-live";
-import { isDrinkBuilderItem, resolveDrinkVisual } from "@/lib/drink-visuals";
 import { amountLabel, formatPence, plusPence, primaryName, secondaryName } from "@/lib/format";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
 import type { Addon, Menu, MenuItem } from "@/lib/types";
@@ -94,41 +92,8 @@ export function DishChooser({
   const unit = item.pricePence + groups.flatMap((group) => group.choices).reduce((sum, choice) => sum + (options.includes(choice.id) ? choice.pricePence : 0), 0);
   const name = primaryName(item.nameEn, item.nameZh, locale);
   const photo = photoFailed ? null : photoUrl(item.photo, "large");
-  const drinkBuilder = isDrinkBuilderItem(item);
-  const look = useMemo(() => resolveDrinkVisual(item, options), [item, options]);
   const parts = (menu?.items ?? []).filter((entry) => item.includes.some((include) => include.number === entry.number));
   const choice = "flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl border border-rule bg-card px-3.5 py-2.5 transition-colors duration-150 has-checked:border-accent has-checked:bg-accent-tint has-disabled:cursor-default";
-
-  // A photo gets the room a picture needs; without one, a band in the shop's colour, so the choices come sooner.
-  // A drink gets its cup, which stays above the choices rather than scrolling away with them.
-  const hero = (
-    <div className={`relative overflow-hidden ${drinkBuilder ? "cup-band shrink-0" : `bg-accent-tint ${photo ? "aspect-[16/10]" : "h-32"}`}`}>
-      {drinkBuilder ? (
-        <CupLive look={look} label={name} />
-      ) : photo ? (
-        <>
-          {/* The same picture, soft and wide, behind it: a small photo sits in it rather than being stretched to the edges. */}
-          {/* eslint-disable-next-line @next/next/no-img-element -- decoration of the photo below */}
-          <img src={photo} alt="" aria-hidden className="absolute inset-0 size-full scale-125 object-cover opacity-80 blur-2xl" />
-          {/* eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already */}
-          <img src={photo} alt={name} className="arrive relative mx-auto h-full w-auto max-w-[92%] object-cover sm:rounded-none" onError={() => setPhotoFailed(true)} />
-        </>
-      ) : (
-        <span aria-hidden className="grid size-full place-items-center bg-gradient-to-br from-accent to-accent-deep font-display text-6xl font-extrabold text-on-accent/40">
-          {item.number}
-        </span>
-      )}
-      <span aria-hidden className="absolute top-2.5 left-1/2 z-10 h-1.5 w-11 -translate-x-1/2 rounded-full bg-card sm:hidden" />
-      <button
-        type="button"
-        aria-label={t("close")}
-        className="press absolute top-3 right-3 z-10 grid size-control cursor-pointer place-items-center rounded-full bg-card text-ink shadow-knob"
-        onClick={leave}
-      >
-        <CloseIcon />
-      </button>
-    </div>
-  );
 
   return (
     <dialog
@@ -156,9 +121,32 @@ export function DishChooser({
           leave();
         }}
       >
-        {drinkBuilder ? hero : null}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          {drinkBuilder ? null : hero}
+          {/* A photo gets the room a picture needs; without one, a band in the shop's colour, so the choices come sooner. */}
+          <div className={`relative overflow-hidden bg-accent-tint ${photo ? "aspect-[16/10]" : "h-32"}`}>
+            {photo ? (
+              <>
+                {/* The same picture, soft and wide, behind it: a small photo sits in it rather than being stretched to the edges. */}
+                {/* eslint-disable-next-line @next/next/no-img-element -- decoration of the photo below */}
+                <img src={photo} alt="" aria-hidden className="absolute inset-0 size-full scale-125 object-cover opacity-80 blur-2xl" />
+                {/* eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already */}
+                <img src={photo} alt={name} className="arrive relative mx-auto h-full w-auto max-w-[92%] object-cover sm:rounded-none" onError={() => setPhotoFailed(true)} />
+              </>
+            ) : (
+              <span aria-hidden className="grid size-full place-items-center bg-gradient-to-br from-accent to-accent-deep font-display text-6xl font-extrabold text-on-accent/40">
+                {item.number}
+              </span>
+            )}
+            <span aria-hidden className="absolute top-2.5 left-1/2 h-1.5 w-11 -translate-x-1/2 rounded-full bg-card sm:hidden" />
+            <button
+              type="button"
+              aria-label={t("close")}
+              className="press absolute top-3 right-3 grid size-control cursor-pointer place-items-center rounded-full bg-card text-ink shadow-knob"
+              onClick={leave}
+            >
+              <CloseIcon />
+            </button>
+          </div>
 
           <div className="space-y-5 px-5 pt-4 pb-5">
             <div>

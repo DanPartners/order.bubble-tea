@@ -116,6 +116,8 @@ test.describe("the demo shops", () => {
     // 8 pieces of the classic, two of them: £8.50 each.
     await page.getByTestId("choose-1").click();
     const sheet = page.getByTestId("dish-chooser");
+    // Food has the item sheet with its photo; only a drink is built in the studio (DAN-120).
+    await expect(sheet).not.toHaveAttribute("data-studio");
     await expect(sheet.getByRole("img", { name: "Original Osaka" })).toHaveAttribute("src", /\/shops\/demo\/images\/[0-9a-f]{64}\/large\.jpg$/);
     await expect(sheet.getByTestId("chooser-allergens")).toContainText("Gluten");
     await sheet.getByTestId("choice-eight").check();
@@ -240,8 +242,10 @@ test.describe("the demo shops", () => {
     // A Large Taro Milk Tea, half sugar, less ice, with pearls and egg pudding: £4.90 + £0.80 + £0.60 + £0.70.
     await page.getByTestId("choose-3").click();
     const sheet = page.getByTestId("dish-chooser");
-    // Premium template: the cup builder replaces the dish photo for drinks.
+    // A drink is built in the studio (DAN-120): the whole screen, its cup in view throughout.
+    await expect(sheet).toHaveAttribute("data-studio", "true");
     await expect(sheet.getByTestId("cup-live")).toBeVisible();
+    await expect.poll(async () => (await sheet.boundingBox())?.height).toBe(page.viewportSize()!.height);
     await expect(sheet.getByRole("img", { name: "Taro Milk Tea" })).toBeVisible();
     await expect(sheet.getByTestId("chooser-allergens")).toContainText("Milk");
     // The price on the button is drawn as wide as it is: measured before the sheet was open, it was drawn 0 wide.
@@ -258,6 +262,16 @@ test.describe("the demo shops", () => {
     await sheet.getByTestId("choice-pudding").check();
     await expect(sheet.getByTestId("choice-allergens-pudding")).toContainText("Eggs");
     await expect(buttonPrice).toHaveText("£7.00");
+    // The strip says what is in the cup so far, and the allergens are those of the drink as built.
+    await expect(sheet.getByTestId("recipe-size")).toHaveText("Large");
+    await expect(sheet.getByTestId("recipe-sugar")).toHaveText("50% sugar");
+    await expect(sheet.getByTestId("recipe-ice")).toHaveText("Less ice");
+    await expect(sheet.getByTestId("recipe-toppings")).toHaveText("2 chosen");
+    await expect(sheet.getByTestId("chooser-allergens")).toContainText("Eggs · Milk");
+    // The cup stays in view while the choices are scrolled.
+    await sheet.getByTestId("choice-pudding").scrollIntoViewIfNeeded();
+    await expect(sheet.getByTestId("cup-live")).toBeInViewport();
+    await expect(sheet.getByTestId("cup-live")).toHaveAttribute("data-size", "large");
     await sheet.getByTestId("chooser-add").click();
     await expect(sheet).toBeHidden();
 
