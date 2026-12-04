@@ -1,51 +1,92 @@
-import { BoxGeometry, DirectionalLight, Mesh, MeshBasicMaterial, NeutralToneMapping, PerspectiveCamera, PMREMGenerator, Scene, WebGLRenderer } from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { BackSide, BufferAttribute, DirectionalLight, DoubleSide, Mesh, MeshBasicMaterial, NeutralToneMapping, PerspectiveCamera, PMREMGenerator, PlaneGeometry, Scene, SphereGeometry, WebGLRenderer } from "three";
 import type { CupDims } from "./dims";
 import { FIELD, fit, heightAt, WHOLE_PITCH } from "./frame";
 
 /**
  * What the cup is drawn with and lit by, shared by the live stage and the
  * picture maker: a renderer on a see-through canvas (the page's own colours
- * show behind the cup), a room to reflect in the plastic, and one light.
+ * show behind the cup), a studio to reflect in the plastic, and its lights.
  */
 export function makeRenderer(canvas: HTMLCanvasElement): WebGLRenderer {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
   renderer.toneMapping = NeutralToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.12;
   renderer.setClearColor(0x000000, 0);
   return renderer;
 }
 
-/** A scene with its room and its light. Call `light()` again after the browser gives a lost canvas back. */
+/**
+ * The room the cup stands in, as a photographer would set it for a drink in
+ * clear plastic (DAN-126). The walls are grey: a clear cup is drawn by what
+ * its edges reflect, and against a pale page that has to be darker than the
+ * page. The table is pale and lights the cup from below. Four lamps: a
+ * wide one to the left, whose long reflection runs down that side of the
+ * cup; a narrow one to the right, for a thin line down the other; one
+ * overhead, which the ice shines with; and a wide, soft one behind, which
+ * the top of the drink shines with.
+ */
+function studio(): { room: Scene; dispose: () => void } {
+  const room = new Scene();
+  const made: { dispose: () => void }[] = [];
+
+  const dome = new SphereGeometry(40, 48, 24);
+  const places = dome.attributes.position;
+  const greys = new Float32Array(places.count * 3);
+  for (let i = 0; i < places.count; i++) {
+    const up = places.getY(i) / 40;
+    const grey = up >= 0 ? 0.26 + 0.4 * Math.pow(up, 0.7) : 0.26 + 0.5 * Math.pow(-up, 0.45);
+    greys.fill(grey, i * 3, i * 3 + 3);
+  }
+  dome.setAttribute("color", new BufferAttribute(greys, 3));
+  const walls = new MeshBasicMaterial({ vertexColors: true, side: BackSide });
+  room.add(new Mesh(dome, walls));
+  made.push(dome, walls);
+
+  // A lamp is brightest in its middle and falls away to its edges, as a photographer's soft box does: its reflection has no hard edge.
+  const face = new PlaneGeometry(1, 1, 12, 12);
+  const spots = face.attributes.position;
+  const glows = new Float32Array(spots.count * 3);
+  for (let i = 0; i < spots.count; i++) {
+    const [x, y] = [spots.getX(i) * 2, spots.getY(i) * 2];
+    glows.fill(Math.pow(Math.max(0, 1 - x * x), 0.8) * Math.pow(Math.max(0, 1 - y * y), 0.35), i * 3, i * 3 + 3);
+  }
+  face.setAttribute("color", new BufferAttribute(glows, 3));
+  made.push(face);
+  const lamp = (bright: number, at: [number, number, number], wide: number, tall: number) => {
+    const paint = new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
+    paint.color.setScalar(bright);
+    const mesh = new Mesh(face, paint);
+    mesh.position.set(...at);
+    mesh.scale.set(wide, tall, 1);
+    mesh.lookAt(0, at[1] > 12 ? 0 : at[1], 0);
+    room.add(mesh);
+    made.push(paint);
+  };
+  // The cup's side leans out and is seen from a little above, so it reflects what is low: the lamps reach down past the table.
+  lamp(15, [-12.5, 2, 3.4], 6, 24);
+  lamp(9, [11.5, 2, -4.2], 1.6, 22);
+  lamp(8, [0.5, 17, 1.5], 11, 11);
+  lamp(4, [1, 7, -14], 16, 10);
+
+  return { room, dispose: () => made.forEach((one) => one.dispose()) };
+}
+
+/** A scene with its studio and its lights. Call `light()` again after the browser gives a lost canvas back. */
 export function makeScene(renderer: WebGLRenderer): { scene: Scene; light: () => void; dispose: () => void } {
   const scene = new Scene();
-  const key = new DirectionalLight(0xfff4e6, 1.5);
-  key.position.set(-2.2, 3.4, 2.6);
-  const rim = new DirectionalLight(0xffffff, 0.5);
-  rim.position.set(2.4, 1.2, -2);
+  const key = new DirectionalLight(0xfff6ea, 2.3);
+  key.position.set(-2.4, 3.2, 2.8);
+  const rim = new DirectionalLight(0xffffff, 0.55);
+  rim.position.set(2.4, 1.4, -2.2);
   scene.add(key, rim);
   let room: Scene["environment"] = null;
   const light = () => {
     scene.environment?.dispose();
     const maker = new PMREMGenerator(renderer);
-    const source = new RoomEnvironment();
-    // Two tall lamps, as a photographer stands them by a glass: the long highlights down the cup's side.
-    const lamp = new BoxGeometry(1, 1, 1);
-    const paints = [new MeshBasicMaterial({ color: 0xffffff }), new MeshBasicMaterial({ color: 0xffffff })];
-    paints[0].color.setScalar(34);
-    paints[1].color.setScalar(12);
-    const near = new Mesh(lamp, paints[0]);
-    near.position.set(-8.5, 6.5, 10);
-    near.scale.set(1.5, 15, 1.5);
-    const far = new Mesh(lamp, paints[1]);
-    far.position.set(11, 6, 3);
-    far.scale.set(1.2, 13, 1.2);
-    source.add(near, far);
-    scene.environment = maker.fromScene(source, 0.03).texture;
-    scene.environmentIntensity = 0.95;
+    const source = studio();
+    scene.environment = maker.fromScene(source.room, 0.025).texture;
+    scene.environmentIntensity = 1;
     source.dispose();
-    lamp.dispose();
-    paints.forEach((paint) => paint.dispose());
     maker.dispose();
     room = scene.environment;
   };

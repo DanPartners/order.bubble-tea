@@ -2,7 +2,6 @@ import {
   BackSide,
   BufferAttribute,
   BufferGeometry,
-  CanvasTexture,
   Color,
   CylinderGeometry,
   DoubleSide,
@@ -12,33 +11,37 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
   PlaneGeometry,
   Quaternion,
   SphereGeometry,
   SRGBColorSpace,
   Vector3,
-  type Side,
+  type CanvasTexture,
+  type Material,
 } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { DrinkVisualState, ToppingKind } from "@/lib/drink-visuals";
 import { CUP_SIZES, FLOOR, seeded, STRAW_ABOVE, type CupDims } from "./dims";
 import { arrival, Moving, opening, travel, type Ease } from "./ease";
+import { cupFacts, drink, frothBubbles, glass, ice, inDrink, sliceFace, softDisc, thickness, waterBeads, type Stuff } from "./materials";
 
 /**
- * The cup, in 3D (DAN-120): a clear cup, the drink in it with its colours,
- * its syrup and its foam, the ice, whatever is in the drink, and the lid and
- * straw. It is given a look and draws it; given another, it moves to it:
- * the cup grows, the ice drops in, the pearls settle. Nothing here knows
- * about the page: a stage or the picture maker holds it and draws it.
+ * The cup, in 3D (DAN-120, DAN-126): a clear cup, the drink in it with its
+ * colours, its syrup and its foam, the ice, whatever is in the drink, and
+ * the lid and straw. It is given a look and draws it; given another, it
+ * moves to it: the cup grows, the ice drops in, the pearls settle. Nothing
+ * here knows about the page: a stage or the picture maker holds it and
+ * draws it. What each thing is made of, to the eye, is in `materials`.
  */
 const SEGMENTS = 72;
 /** Between the cup's side and the drink. */
 const WALL_GAP = 0.008;
-/** A drink that cannot be seen through hides what is this far inside it; what is nearer the side shows against it. */
-const DEPTH_GAP = 0.038;
-/** Where things in the drink press against the side. */
+/** Where things in the drink press against the side: a little past the drink's own edge, so they show there. */
 const INSIDE = 0.006;
+/** How far up the cup's side the drink climbs where it meets it. */
+const CLIMB = 0.012;
+/** The drink's outline: across the floor, round its corner, up the side, and back across the top. */
+const DRINK_ROWS = 2 + 4 + 41 + 6;
 
 const TAU = Math.PI * 2;
 
@@ -55,6 +58,8 @@ class Turned {
   private readonly positions: Float32Array;
   private readonly normals: Float32Array;
   readonly colors: Float32Array | null;
+  /** For a drink: at each point, whether it is the drink's top, and how much foam is there. */
+  readonly parts: Float32Array | null;
   private static cos: Float32Array | null = null;
   private static sin: Float32Array | null = null;
 
@@ -64,6 +69,10 @@ class Turned {
     this.positions = new Float32Array(count * 3);
     this.normals = new Float32Array(count * 3);
     this.colors = coloured ? new Float32Array(count * 4) : null;
+    this.parts = coloured ? new Float32Array(count * 2) : null;
+    // How far round the cup each point is, from 0 to 1: a pattern laid round the cup follows it.
+    const around = new Float32Array(count);
+    for (let i = 0; i < rows; i++) for (let j = 0; j <= SEGMENTS; j++) around[i * (SEGMENTS + 1) + j] = j / SEGMENTS;
     const index: number[] = [];
     for (let i = 0; i < rows - 1; i++) {
       for (let j = 0; j < SEGMENTS; j++) {
@@ -75,7 +84,9 @@ class Turned {
     this.geometry.setIndex(index);
     this.geometry.setAttribute("position", new BufferAttribute(this.positions, 3));
     this.geometry.setAttribute("normal", new BufferAttribute(this.normals, 3));
+    this.geometry.setAttribute("around", new BufferAttribute(around, 1));
     if (this.colors) this.geometry.setAttribute("color", new BufferAttribute(this.colors, 4));
+    if (this.parts) this.geometry.setAttribute("part", new BufferAttribute(this.parts, 2));
     if (!Turned.cos) {
       Turned.cos = new Float32Array(SEGMENTS + 1);
       Turned.sin = new Float32Array(SEGMENTS + 1);
@@ -113,86 +124,16 @@ class Turned {
 
   colour(): void {
     this.geometry.attributes.color.needsUpdate = true;
+    this.geometry.attributes.part.needsUpdate = true;
   }
 }
 
-/**
- * Clear plastic, ice, the lid: seen through, and still shining. A see-through
- * material in the library dims its shine along with itself; here the shine
- * is kept whole and only the body is seen through.
- */
-function glass(options: { color?: number; opacity: number; roughness: number; side: Side; depthWrite?: boolean; shine?: number }): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({
-    color: options.color ?? 0xffffff,
-    roughness: options.roughness,
-    metalness: 0,
-    transparent: true,
-    opacity: options.opacity,
-    side: options.side,
-    depthWrite: options.depthWrite ?? false,
-    envMapIntensity: options.shine ?? 1,
-  });
-  material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <opaque_fragment>",
-      `float glassShine = max( max( totalSpecular.r, totalSpecular.g ), totalSpecular.b );
-      float glassAlpha = clamp( diffuseColor.a + glassShine, 0.0, 1.0 );
-      outgoingLight = ( totalDiffuse * diffuseColor.a + totalSpecular ) / max( glassAlpha, 0.0001 );
-      diffuseColor.a = glassAlpha;
-      #include <opaque_fragment>`,
-    );
-  };
-  material.customProgramCacheKey = () => "dan-glass";
-  return material;
-}
-
-/** A soft round patch, dark in the middle and gone at the edge: the cup's shadow, and the light the drink throws. */
-function softDisc(): CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 128;
-  const context = canvas.getContext("2d")!;
-  const gradient = context.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gradient.addColorStop(0, "rgba(255,255,255,1)");
-  gradient.addColorStop(0.35, "rgba(255,255,255,0.62)");
-  gradient.addColorStop(0.7, "rgba(255,255,255,0.16)");
-  gradient.addColorStop(1, "rgba(255,255,255,0)");
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, 128, 128);
-  return new CanvasTexture(canvas);
-}
-
-/** A slice of citrus, seen flat: rind, pith and segments. White where the fruit's colour goes. */
-function sliceFace(): CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 128;
-  const context = canvas.getContext("2d")!;
-  context.fillStyle = "#ffffff";
-  context.beginPath();
-  context.arc(64, 64, 64, 0, TAU);
-  context.fill();
-  context.fillStyle = "#fff6d8";
-  context.beginPath();
-  context.arc(64, 64, 55, 0, TAU);
-  context.fill();
-  context.fillStyle = "#f4f0d2";
-  for (let i = 0; i < 9; i++) {
-    const [a, b] = [(i / 9) * TAU + 0.07, ((i + 1) / 9) * TAU - 0.07];
-    context.beginPath();
-    context.moveTo(64 + Math.cos((a + b) / 2) * 7, 64 + Math.sin((a + b) / 2) * 7);
-    context.arc(64, 64, 50, a, b);
-    context.closePath();
-    context.fillStyle = "rgba(255,255,255,0.62)";
-    context.fill();
-  }
-  const texture = new CanvasTexture(canvas);
-  texture.colorSpace = SRGBColorSpace;
-  return texture;
-}
-
-type Pose = { p: [number, number, number]; q: Quaternion; s: [number, number, number] };
-type Piece = { from: Vector3; to: Vector3; at: Vector3; q: Quaternion; s: Vector3; start: number; dur: number; ease: Ease; leaving: boolean };
+/** Where a piece goes, how it is turned and how big it is; `tint` makes it a little lighter or darker than its neighbours. */
+type Pose = { p: [number, number, number]; q: Quaternion; s: [number, number, number]; tint?: number };
+type Piece = { from: Vector3; to: Vector3; at: Vector3; q: Quaternion; s: Vector3; tint: number; start: number; dur: number; ease: Ease; leaving: boolean };
 
 const matrix = new Matrix4();
+const shade = new Color();
 
 /** Many of one thing in the drink: pearls, cubes of ice. Each has its place, and moves to it. */
 class Pieces {
@@ -200,7 +141,7 @@ class Pieces {
   private pieces: Piece[] = [];
   private readonly capacity: number;
 
-  constructor(geometry: BufferGeometry, material: MeshStandardMaterial, capacity: number, order: number) {
+  constructor(geometry: BufferGeometry, material: Material, capacity: number, order: number) {
     this.capacity = capacity;
     this.mesh = new InstancedMesh(geometry, material, capacity);
     this.mesh.count = 0;
@@ -228,12 +169,13 @@ class Pieces {
         if (!old.to.equals(to)) Object.assign(old, { from: old.at.clone(), to, start: now, dur: animate ? 480 : 0, ease: travel });
         old.q.copy(pose.q);
         old.s.set(...pose.s);
+        old.tint = pose.tint ?? 1;
         next.push(old);
         return;
       }
       // It falls inside the mouth of the cup, toward its place.
       const from = new Vector3(pose.p[0] * 0.55, above + 0.25 + (i % 5) * 0.07, pose.p[2] * 0.55);
-      next.push({ from, to, at: animate ? from.clone() : to.clone(), q: pose.q.clone(), s: new Vector3(...pose.s), start: now + delay + Math.min(i * 14, 420), dur: animate ? 640 : 0, ease: arrival, leaving: false });
+      next.push({ from, to, at: animate ? from.clone() : to.clone(), q: pose.q.clone(), s: new Vector3(...pose.s), tint: pose.tint ?? 1, start: now + delay + Math.min(i * 14, 420), dur: animate ? 640 : 0, ease: arrival, leaving: false });
     });
     staying.slice(poses.length).forEach((piece, i) => {
       if (!animate) return;
@@ -261,29 +203,35 @@ class Pieces {
     this.pieces.forEach((piece, i) => {
       matrix.compose(piece.at, piece.q, piece.s);
       this.mesh.setMatrixAt(i, matrix);
+      this.mesh.setColorAt(i, shade.setScalar(piece.tint));
     });
     this.mesh.count = this.pieces.length;
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     return moving;
   }
 }
 
-/** How each thing in a drink is made: its shape, and how it catches the light. */
-const SHAPES: Record<ToppingKind, { r: number; rows: number; rough: number; opacity?: number }> = {
-  pearl: { r: 0.05, rows: 2, rough: 0.2 },
-  bean: { r: 0.03, rows: 2, rough: 0.45 },
-  cube: { r: 0.04, rows: 2, rough: 0.16 },
-  pudding: { r: 0.056, rows: 1.2, rough: 0.34 },
-  popping: { r: 0.04, rows: 2, rough: 0.12, opacity: 0.88 },
-  generic: { r: 0.04, rows: 2, rough: 0.4 },
-  jelly: { r: 0.03, rows: 0, rough: 0.14, opacity: 0.72 },
-  sago: { r: 0.017, rows: 0, rough: 0.3, opacity: 0.92 },
-  slice: { r: 0.135, rows: 0, rough: 0.5 },
+/**
+ * How each thing in a drink is made: its shape, and how it catches the
+ * light. `coat` is a wet shine over it, `glow` the light that comes through
+ * its edges, `vary` how much one differs from the next.
+ */
+const SHAPES: Record<ToppingKind, { r: number; rows: number; rough: number; opacity?: number; coat?: number; glow?: number; vary?: number }> = {
+  pearl: { r: 0.05, rows: 2, rough: 0.38, coat: 1, glow: 0.7, vary: 0.3 },
+  bean: { r: 0.03, rows: 2, rough: 0.6, vary: 0.3 },
+  cube: { r: 0.04, rows: 2, rough: 0.2, coat: 0.7, glow: 0.5 },
+  pudding: { r: 0.056, rows: 1.2, rough: 0.32, coat: 0.4, vary: 0.08 },
+  popping: { r: 0.04, rows: 2, rough: 0.1, opacity: 0.9, coat: 1, glow: 0.9, vary: 0.12 },
+  generic: { r: 0.04, rows: 2, rough: 0.4, vary: 0.15 },
+  jelly: { r: 0.03, rows: 0, rough: 0.12, opacity: 0.7, coat: 0.8, glow: 0.4 },
+  sago: { r: 0.017, rows: 0, rough: 0.25, opacity: 0.9, coat: 0.6, glow: 0.5 },
+  slice: { r: 0.135, rows: 0, rough: 0.45, coat: 0.5, glow: 0.35 },
 };
 
 const SINKS: ToppingKind[] = ["pearl", "bean", "cube", "pudding", "popping", "generic"];
 
-type Topped = { pieces: Pieces; material: MeshStandardMaterial; kind: ToppingKind };
+type Topped = { pieces: Pieces; material: Material; kind: ToppingKind };
 
 export class CupModel {
   /** Everything, with the middle of the cup's base at the origin. */
@@ -295,7 +243,10 @@ export class CupModel {
   private readonly fill = new Moving(0.9);
   private readonly split = new Moving(0.5);
   private readonly soft = new Moving(1);
-  private readonly alpha = new Moving(1);
+  /** How quickly the drink hides what is in it. */
+  private readonly thick = new Moving(55);
+  /** How much water has gathered on the cup. */
+  private readonly wet = new Moving(0);
   private readonly sugar = new Moving(1);
   private readonly foam = new Moving(0);
   private readonly streak = new Moving(0);
@@ -303,33 +254,35 @@ export class CupModel {
   private readonly tones: Record<"top" | "bottom" | "streak" | "foam" | "accent", [Moving, Moving, Moving]>;
 
   private readonly shell = new Turned(25);
-  private readonly drink = new Turned(52, true);
-  private readonly hidden = new Turned(52);
+  private readonly drink = new Turned(DRINK_ROWS, true);
   private readonly lid = new Turned(9);
   private readonly shellOutline = new Float32Array(25 * 2);
-  private readonly drinkOutline = new Float32Array(52 * 2);
-  private readonly hiddenOutline = new Float32Array(52 * 2);
+  private readonly drinkOutline = new Float32Array(DRINK_ROWS * 2);
   private readonly lidOutline = new Float32Array(9 * 2);
-  /** How far up the drink each row of it is, from 0 to 1; 2 for the top. */
-  private readonly drinkRows = new Float32Array(52);
+  /** How far up the drink each row of it is, from 0 to 1; 2 for the top, and 3 for the top's rim, where it climbs the side. */
+  private readonly drinkRows = new Float32Array(DRINK_ROWS);
 
-  private readonly shellBack = glass({ opacity: 0.07, roughness: 0.08, side: BackSide, shine: 0.55 });
-  private readonly shellFront = glass({ opacity: 0.1, roughness: 0.05, side: FrontSide, shine: 1.15 });
-  private readonly lidGlass = glass({ opacity: 0.4, roughness: 0.3, side: DoubleSide, shine: 0.9 });
-  private readonly iceGlass = glass({ opacity: 0.22, roughness: 0.14, side: FrontSide, depthWrite: true, shine: 1.5 });
-  private readonly solid = new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0, depthWrite: false });
-  private readonly clear = new MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0, transparent: true, depthWrite: false });
-  private readonly depth = new MeshBasicMaterial({ colorWrite: false });
-  private readonly strawPaint = new MeshStandardMaterial({ roughness: 0.42, metalness: 0, transparent: true });
+  /** What every surface is told of the cup and the drink: see `materials`. */
+  private readonly facts = cupFacts();
+  private readonly beads = waterBeads();
+  private readonly froth = frothBubbles();
+  private readonly shellBack = glass(this.facts, { opacity: 0.03, roughness: 0.1, side: BackSide, shine: 0.5, edge: 0.3 });
+  private readonly shellFront = glass(this.facts, { opacity: 0.045, roughness: 0.045, side: FrontSide, shine: 1.2, edge: 0.6, beads: true });
+  private readonly lidGlass = glass(this.facts, { opacity: 0.3, roughness: 0.22, side: DoubleSide, shine: 0.9, edge: 0.5 });
+  private readonly iceGlass = ice(this.facts);
+  private readonly drinkPaint = drink(this.facts);
+  private readonly strawPaint = inDrink(this.facts, { color: "#ffffff", roughness: 0.3, coat: 0.6, opacity: 1 });
   private readonly strawMouth = new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 });
   private readonly shadowPaint: MeshBasicMaterial;
+  private readonly footPaint: MeshBasicMaterial;
   private readonly glowPaint: MeshBasicMaterial;
 
   private readonly drinkMesh: Mesh;
-  private readonly hiddenMesh: Mesh;
   private readonly lidMesh: Mesh;
   private readonly straw = new Group();
   private readonly shadow: Mesh;
+  /** The dark where the cup's foot meets the ground. */
+  private readonly foot: Mesh;
   private readonly glow: Mesh;
   private readonly ice: Pieces;
   private readonly toppings = new Map<string, Topped>();
@@ -337,12 +290,12 @@ export class CupModel {
 
   private readonly ball = new SphereGeometry(1, 18, 14);
   private readonly block = new RoundedBoxGeometry(2, 2, 2, 3, 0.36);
-  private readonly round = new CylinderGeometry(1, 1, 0.16, 28);
+  private readonly round = new CylinderGeometry(1, 1, 0.16, 48);
   private readonly disc = softDisc();
-  private sliceMap: CanvasTexture | null = null;
+  /** The face of a slice of fruit, by the fruit's colour. */
+  private readonly sliceMaps = new Map<string, CanvasTexture>();
 
   private look: DrinkVisualState | null = null;
-  private opaque = true;
   private dirty = true;
   private readonly streaks: { at: number; wide: number; long: number }[];
 
@@ -353,39 +306,51 @@ export class CupModel {
     const random = seeded("streaks");
     this.streaks = Array.from({ length: 9 }, (_, i) => ({ at: (i / 9) * TAU + random() * 0.5, wide: 0.07 + random() * 0.1, long: 0.45 + random() * 0.5 }));
 
-    this.shadowPaint = new MeshBasicMaterial({ map: this.disc, color: 0x1b1206, transparent: true, opacity: 0.34, depthWrite: false, toneMapped: false });
+    this.facts.uBeads.value = this.beads;
+    this.facts.uFroth.value = this.froth;
+
+    this.shadowPaint = new MeshBasicMaterial({ map: this.disc, color: 0x1b1206, transparent: true, opacity: 0.3, depthWrite: false, toneMapped: false });
+    this.footPaint = new MeshBasicMaterial({ map: this.disc, color: 0x120b04, transparent: true, opacity: 0.42, depthWrite: false, toneMapped: false });
     this.glowPaint = new MeshBasicMaterial({ map: this.disc, transparent: true, opacity: 0.3, depthWrite: false, toneMapped: false });
     const ground = new PlaneGeometry(1, 1);
     ground.rotateX(-Math.PI / 2);
     this.shadow = new Mesh(ground, this.shadowPaint);
     this.shadow.renderOrder = 1;
+    this.foot = new Mesh(ground, this.footPaint);
+    this.foot.renderOrder = 2;
     this.glow = new Mesh(ground, this.glowPaint);
-    this.glow.renderOrder = 2;
-    this.glow.position.y = 0.002;
+    this.glow.renderOrder = 3;
     this.shadow.position.y = 0.001;
+    this.foot.position.y = 0.0015;
+    this.glow.position.y = 0.002;
 
+    // Drawn from the back of the cup to the front: the far side, the drink, what is in it, the near side, the lid.
     const back = new Mesh(this.shell.geometry, this.shellBack);
-    back.renderOrder = 10;
+    back.renderOrder = 4;
+    // Each time the cup is drawn, every surface is told where it is seen from.
+    back.onBeforeRender = (_renderer, _scene, camera) => {
+      this.facts.uToCup.value.copy(this.root.matrixWorld).invert();
+      this.facts.uEye.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(this.facts.uToCup.value);
+    };
+    this.drinkMesh = new Mesh(this.drink.geometry, this.drinkPaint);
+    this.drinkMesh.renderOrder = 5;
     const front = new Mesh(this.shell.geometry, this.shellFront);
     front.renderOrder = 20;
-    this.drinkMesh = new Mesh(this.drink.geometry, this.solid);
-    this.hiddenMesh = new Mesh(this.hidden.geometry, this.depth);
-    this.hiddenMesh.renderOrder = 1;
     this.lidMesh = new Mesh(this.lid.geometry, this.lidGlass);
     this.lidMesh.renderOrder = 22;
 
-    const tube = new Mesh(new CylinderGeometry(0.056, 0.056, 1, 20, 1, true), this.strawPaint);
+    const tube = new Mesh(new CylinderGeometry(0.056, 0.056, 1, 24, 1, true), this.strawPaint);
     tube.position.y = 0.5;
-    const mouth = new Mesh(new CylinderGeometry(0.05, 0.05, 0.004, 20), this.strawMouth);
+    const mouth = new Mesh(new CylinderGeometry(0.05, 0.05, 0.004, 24), this.strawMouth);
     mouth.position.y = 1;
     this.strawPaint.side = DoubleSide;
     tube.renderOrder = mouth.renderOrder = 11;
     this.straw.add(tube, mouth);
 
-    this.ice = new Pieces(new RoundedBoxGeometry(0.165, 0.165, 0.165, 3, 0.026), this.iceGlass, 16, 12);
+    this.ice = new Pieces(new RoundedBoxGeometry(0.165, 0.165, 0.165, 4, 0.03), this.iceGlass, 16, 12);
 
-    for (const mesh of [back, front, this.drinkMesh, this.hiddenMesh, this.lidMesh]) mesh.frustumCulled = false;
-    this.root.add(this.shadow, this.glow, back, this.drinkMesh, this.hiddenMesh, this.straw, this.ice.mesh, front, this.lidMesh);
+    for (const mesh of [back, front, this.drinkMesh, this.lidMesh]) mesh.frustumCulled = false;
+    this.root.add(this.shadow, this.foot, this.glow, back, this.drinkMesh, this.straw, this.ice.mesh, front, this.lidMesh);
   }
 
   /** The height the cup is heading for, and its width at the rim. */
@@ -418,14 +383,9 @@ export class CupModel {
     if (look.liquid.streaks) this.tone("streak", look.liquid.streaks, now, this.streak.value > 0 ? dur : 0);
     if (options.accent) this.tone("accent", options.accent, now, dur);
 
-    const opaque = look.liquid.opacity >= 0.93;
-    if (opaque !== this.opaque || first) {
-      this.opaque = opaque;
-      this.drinkMesh.material = opaque ? this.solid : this.clear;
-      this.drinkMesh.renderOrder = opaque ? 0 : 14;
-      this.hiddenMesh.visible = opaque;
-    }
-    this.alpha.go(opaque ? 1 : look.liquid.opacity, now, dur, opening);
+    this.thick.go(thickness(look.liquid.opacity), now, dur, opening);
+    // A cold drink draws water onto the cup: more of it the more ice is in the drink.
+    this.wet.go(look.fill > 0.05 ? 0.4 + 0.6 * look.ice : 0, now, animate && !first ? 1400 : 0, opening);
 
     this.look = look;
     this.arrange(look, now, animate && !first);
@@ -465,6 +425,9 @@ export class CupModel {
       const key = `${topping.key}:${topping.kind}:${topping.color}`;
       const shape = SHAPES[topping.kind];
       const random = seeded(key);
+      // No two pearls are quite the same shade.
+      const shades = seeded(`${key}:shade`);
+      const tint = () => 1 + (shades() - 0.5) * (shape.vary ?? 0);
       const poses: Pose[] = [];
       const turn = () => new Quaternion().setFromAxisAngle(new Vector3(random() - 0.5, random() - 0.5, random() - 0.5).normalize(), random() * TAU);
 
@@ -481,7 +444,7 @@ export class CupModel {
               const a = phase + ((i + (row % 2) * 0.5 + ring * 0.37) / n) * TAU;
               const wobble = ring === 0 ? 0 : (random() - 0.5) * r * 0.3;
               const scale: [number, number, number] = topping.kind === "bean" ? [r * 1.3, r * 0.82, r * 0.86] : topping.kind === "cube" || topping.kind === "pudding" ? [r * 0.88, r * 0.88, r * 0.88] : [r, r, r];
-              poses.push({ p: [Math.cos(a) * (c + wobble), y + wobble, Math.sin(a) * (c + wobble)], q: topping.kind === "pearl" || topping.kind === "popping" || topping.kind === "generic" ? new Quaternion() : turn(), s: scale });
+              poses.push({ p: [Math.cos(a) * (c + wobble), y + wobble, Math.sin(a) * (c + wobble)], q: topping.kind === "pearl" || topping.kind === "popping" || topping.kind === "generic" ? new Quaternion() : turn(), s: scale, tint: tint() });
             }
             if (c < r) break;
           }
@@ -534,6 +497,9 @@ export class CupModel {
 
     const cubes: Pose[] = [];
     const random = seeded("ice");
+    // No two cubes are quite the same size.
+    const sizes = seeded("ice:size");
+    const size = () => 0.86 + sizes() * 0.26;
     const count = Math.round(look.ice * 11);
     for (let i = 0; i < count; i++) {
       const top = i < 6;
@@ -545,23 +511,26 @@ export class CupModel {
         .setFromAxisAngle(new Vector3(0, 1, 0), -a)
         .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), (random() - 0.5) * 1.5))
         .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), (random() - 0.5) * 0.24));
-      cubes.push({ p: [Math.cos(a) * c, y, Math.sin(a) * c], q, s: [1, 1, 1] });
+      cubes.push({ p: [Math.cos(a) * c, y, Math.sin(a) * c], q, s: [size(), size(), size()] });
     }
     this.ice.place(cubes, above, now, animate, wait);
   }
 
   private make(kind: ToppingKind, hex: string): Topped {
     const shape = SHAPES[kind];
-    const material = new MeshStandardMaterial({ color: new Color(hex), roughness: shape.rough, metalness: 0, transparent: shape.opacity !== undefined, opacity: shape.opacity ?? 1, envMapIntensity: 1.1 });
+    const stuff: Stuff = { color: hex, roughness: shape.rough, coat: shape.coat, opacity: shape.opacity, glow: shape.glow };
     let geometry: BufferGeometry = this.ball;
     if (kind === "cube" || kind === "pudding" || kind === "jelly") geometry = this.block;
     if (kind === "slice") {
       geometry = this.round;
-      this.sliceMap ??= sliceFace();
-      material.map = this.sliceMap;
+      // The slice's colours are in its picture.
+      if (!this.sliceMaps.has(hex)) this.sliceMaps.set(hex, sliceFace(hex));
+      stuff.map = this.sliceMaps.get(hex);
+      stuff.color = "#ffffff";
     }
+    const material = inDrink(this.facts, stuff);
     const capacity = kind === "sago" ? 160 : kind === "bean" ? 220 : kind === "slice" ? 8 : 140;
-    return { pieces: new Pieces(geometry, material, capacity, shape.opacity !== undefined ? 11 : 3), material, kind };
+    return { pieces: new Pieces(geometry, material, capacity, shape.opacity !== undefined ? 11 : 6), material, kind };
   }
 
   /**
@@ -570,7 +539,7 @@ export class CupModel {
    */
   step(now: number): boolean {
     let moving = false;
-    for (const value of [this.h, this.rt, this.rb, this.fill, this.split, this.soft, this.alpha, this.sugar, this.foam, this.streak, this.sealed]) {
+    for (const value of [this.h, this.rt, this.rb, this.fill, this.split, this.soft, this.thick, this.wet, this.sugar, this.foam, this.streak, this.sealed]) {
       if (value.step(now)) moving = true;
     }
     for (const tone of Object.values(this.tones)) for (const part of tone) if (part.step(now)) moving = true;
@@ -621,18 +590,21 @@ export class CupModel {
     cup(rt - 0.02, h - 0.03);
     this.shell.shape(this.shellOutline);
 
-    // The drink, and the part of it that hides what is deep inside.
+    // The drink.
     const surface = FLOOR + this.fill.value * (h - FLOOR);
     const tall = surface - FLOOR;
     this.drinkMesh.visible = tall > 0.05;
-    this.hiddenMesh.visible = this.opaque && tall > 0.05;
     if (tall > 0.05) {
       this.outline(this.drinkOutline, wall, WALL_GAP, surface, this.drinkRows);
-      this.outline(this.hiddenOutline, wall, DEPTH_GAP, surface - 0.002, null);
       this.drink.shape(this.drinkOutline);
-      this.hidden.shape(this.hiddenOutline);
       this.paint(tall);
     }
+    // What every surface is told: where the drink's side and top are, how thick it is, how wet the cup.
+    this.facts.uCone.value.set(rb - WALL_GAP, rt - WALL_GAP, h, FLOOR);
+    this.facts.uTop.value.set(0, 1, 0, tall > 0.05 ? surface : FLOOR);
+    this.facts.uThick.value = this.thick.value;
+    this.facts.uCap.value = tall > 0.05 ? this.foam.value * Math.min(0.24, 0.26 / Math.max(0.6, tall)) * tall : 0;
+    this.facts.uWet.value = this.wet.value;
 
     // The lid: up its skirt, over its edge, and flat across.
     at = 0;
@@ -669,19 +641,24 @@ export class CupModel {
     this.strawMouth.opacity = 0.35 * sealed;
 
     this.shadow.scale.set(rb * 5.2, 1, rb * 4.4);
+    this.foot.scale.set(rb * 2.5, 1, rb * 2.3);
     this.glow.scale.set(rb * 3.6, 1, rb * 3.2);
     this.glow.position.z = rb * 0.35;
     this.glowPaint.color.setRGB(this.tones.bottom[0].value, this.tones.bottom[1].value, this.tones.bottom[2].value, SRGBColorSpace);
     this.glowPaint.opacity = tall > 0.05 ? 0.34 * Math.min(1, this.fill.value * 1.4) : 0;
   }
 
-  /** The drink's outline for a gap from the cup's side: across the floor, up the side, and back across the top. */
-  private outline(out: Float32Array, wall: (y: number) => number, gap: number, surface: number, rows: Float32Array | null): void {
+  /**
+   * The drink's outline for a gap from the cup's side: across the floor, up
+   * the side, and back across the top. Where it meets the side it climbs
+   * a little, as a liquid does, and that rim catches the light.
+   */
+  private outline(out: Float32Array, wall: (y: number) => number, gap: number, surface: number, rows: Float32Array): void {
     const tall = surface - FLOOR;
     const corner = Math.min(0.03, tall * 0.4);
     let at = 0;
     const add = (r: number, y: number, up: number) => {
-      if (rows) rows[at / 2] = up;
+      rows[at / 2] = up;
       out[at++] = Math.max(0, r);
       out[at++] = y;
     };
@@ -692,15 +669,18 @@ export class CupModel {
       const y = FLOOR + corner - corner * Math.cos(a);
       add(wall(FLOOR + corner) - gap - corner + corner * Math.sin(a), y, (y - FLOOR) / tall);
     }
-    const [from, to] = [FLOOR + corner, surface - 0.008];
+    const [from, to] = [FLOOR + corner, surface - 0.004];
     for (let k = 1; k <= 41; k++) {
       const y = from + ((to - from) * k) / 41;
       add(wall(y) - gap, y, (y - FLOOR) / tall);
     }
-    add(wall(surface) - gap - 0.003, surface - 0.003, 1);
-    add(wall(surface) - gap - 0.012, surface, 2);
-    add((wall(surface) - gap) * 0.75, surface, 2);
-    add((wall(surface) - gap) * 0.4, surface, 2);
+    const climb = Math.min(CLIMB, tall * 0.2);
+    const edge = wall(surface) - gap;
+    add(edge, surface + climb, 1);
+    add(edge - 0.003, surface + climb * 0.55, 3);
+    add(edge - 0.011, surface + climb * 0.14, 3);
+    add(edge - 0.028, surface, 2);
+    add(edge * 0.55, surface, 2);
     add(0, surface, 2);
   }
 
@@ -710,7 +690,8 @@ export class CupModel {
     const read = (name: keyof CupModel["tones"]) => this.tones[name].map((part) => part.value) as [number, number, number];
     const [top, bottom, streak, foam] = [read("top"), read("bottom"), read("streak"), read("foam")];
     const syrup: [number, number, number] = [bottom[0] * 0.6, bottom[1] * 0.46, bottom[2] * 0.36];
-    const [split, sugar, streaked, alpha] = [this.split.value, this.sugar.value, this.streak.value, this.alpha.value];
+    const [split, sugar, streaked] = [this.split.value, this.sugar.value, this.streak.value];
+    const parts = this.drink.parts!;
     const half = Math.max(0.012, this.soft.value * 0.5);
     const sharp = this.soft.value < 0.5;
     const cap = this.foam.value * Math.min(0.24, 0.26 / Math.max(0.6, tall));
@@ -728,13 +709,15 @@ export class CupModel {
         let r = bottom[0] + (top[0] - bottom[0]) * k;
         let g = bottom[1] + (top[1] - bottom[1]) * k;
         let b = bottom[2] + (top[2] - bottom[2]) * k;
-        let a = alpha;
+        // How solid this point is whatever the drink: syrup and foam are seen where a clear tea is not.
+        let a = 0;
+        let froth = 0;
 
         const settled = sugar * (1 - smooth(0, 0.16 + 0.2 * sugar, v)) * 0.6;
         r += (syrup[0] - r) * settled;
         g += (syrup[1] - g) * settled;
         b += (syrup[2] - b) * settled;
-        a += (1 - a) * settled * 0.5;
+        a += (1 - a) * settled * 0.6;
 
         if (streaked > 0 && !onTop) {
           let most = 0;
@@ -756,13 +739,10 @@ export class CupModel {
           g += (foam[1] - g) * f;
           b += (foam[2] - b) * f;
           a += (1 - a) * f;
-        } else if (onTop) {
-          // The top of the drink catches the light.
-          r += (1 - r) * 0.1;
-          g += (1 - g) * 0.1;
-          b += (1 - b) * 0.1;
-          a = Math.max(a, 0.86);
+          froth = f;
         }
+        // The rim of the drink's top is seen even in a clear tea: a line round the inside of the cup.
+        if (up > 2.5) a = Math.max(a, 0.55);
 
         color.setRGB(r, g, b, SRGBColorSpace);
         const at = (i * (SEGMENTS + 1) + j) * 4;
@@ -770,6 +750,9 @@ export class CupModel {
         colors[at + 1] = color.g;
         colors[at + 2] = color.b;
         colors[at + 3] = a;
+        const of = (i * (SEGMENTS + 1) + j) * 2;
+        parts[of] = onTop ? 1 : 0;
+        parts[of + 1] = froth;
       }
     }
     this.drink.colour();
@@ -781,11 +764,13 @@ export class CupModel {
       topped.material.dispose();
     }
     this.ice.mesh.dispose();
-    for (const turned of [this.shell, this.drink, this.hidden, this.lid]) turned.geometry.dispose();
+    for (const turned of [this.shell, this.drink, this.lid]) turned.geometry.dispose();
     for (const geometry of [this.ball, this.block, this.round, this.shadow.geometry]) geometry.dispose();
-    for (const material of [this.shellBack, this.shellFront, this.lidGlass, this.iceGlass, this.solid, this.clear, this.depth, this.strawPaint, this.strawMouth, this.shadowPaint, this.glowPaint]) material.dispose();
+    for (const material of [this.shellBack, this.shellFront, this.lidGlass, this.iceGlass, this.drinkPaint, this.strawPaint, this.strawMouth, this.shadowPaint, this.footPaint, this.glowPaint]) material.dispose();
     this.disc.dispose();
-    this.sliceMap?.dispose();
+    this.beads.dispose();
+    this.froth.dispose();
+    for (const map of this.sliceMaps.values()) map.dispose();
     this.straw.traverse((part) => {
       if (part instanceof Mesh) part.geometry.dispose();
     });
