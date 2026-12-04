@@ -2,7 +2,7 @@
 
 This is **`order.bubble-tea`**, a Dan Pro ordering site with a front of its own. It keeps the same API, basket, checkout and payment flow as [`DanPartners/order`](https://github.com/DanPartners/order); only the front end is different.
 
-A site like this belongs to one shop (RK, 4 Dec 2026, DAN-125). It is not a template for a kind of shop. Each shop with its own site has its own repository, named for the shop: `order.<shop>`. Dan makes every change to the site for the shop. The shop sets nothing extra for it: its settings are the same as on Dan Basic, so nothing about this front is set in the dashboard or kept in the cloud. This repository was named before that rule, for a kind of shop.
+A site like this belongs to one shop (RK, 4 Dec 2026, DAN-125). It is not a template for a kind of shop. Each shop with its own site has its own repository, named for the shop: `order.<shop>`. Dan makes every change to the site for the shop. The shop sets nothing extra for it: its settings are the same as on Dan Basic, so nothing about this front is set in the dashboard or kept in the cloud. This repository was named before that rule, for a kind of shop. It is to be renamed `order.pearl-party`, for the Pearl Party demo it shows (RK, 4 Dec 2026).
 
 The site a shop's customers order from. They open the shop's link (or scan its QR code), see the bilingual menu with allergens, order for collection (or, from a table's QR code, to eat in), pay by card or at the counter, and follow their order live until it is ready.
 
