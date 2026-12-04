@@ -139,6 +139,48 @@ const shopPayload = {
   },
 };
 
+/** Wait until the WebGL cup has drawn at least some opaque pixels. */
+async function waitForCup(page, timeout = 15000) {
+  await page.waitForFunction(
+    () => {
+      const builder = document.querySelector('[data-testid="drink-builder"]');
+      if (!builder || builder.getAttribute("data-cup-ready") === "false") return false;
+      const canvas = builder.querySelector(".drink-builder__canvas canvas");
+      if (!canvas || !(canvas instanceof HTMLCanvasElement)) return builder.getAttribute("data-cup-ready") === "fallback";
+      if (canvas.width < 8 || canvas.height < 8) return false;
+      try {
+        // WebGL canvas: read via drawImage into a 2d canvas (needs preserveDrawingBuffer).
+        const probe = document.createElement("canvas");
+        probe.width = Math.min(80, canvas.width);
+        probe.height = Math.min(80, canvas.height);
+        const pctx = probe.getContext("2d", { willReadFrequently: true });
+        if (!pctx) return builder.getAttribute("data-cup-ready") === "true";
+        pctx.drawImage(canvas, 0, 0, probe.width, probe.height);
+        const data = pctx.getImageData(0, 0, probe.width, probe.height).data;
+        let painted = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] > 20 && data[i] + data[i + 1] + data[i + 2] > 30) painted += 1;
+        }
+        return painted > 60;
+      } catch {
+        return builder.getAttribute("data-cup-ready") === "true";
+      }
+    },
+    { timeout },
+  );
+  // One extra paint after ready.
+  await page.waitForTimeout(400);
+}
+
+async function shotCup(page, builder, file) {
+  await builder.evaluate((el) => {
+    const scroller = el.closest(".overflow-y-auto, [class*='overflow-y']") ?? el.parentElement;
+    if (scroller) scroller.scrollTop = 0;
+  });
+  await waitForCup(page);
+  await builder.screenshot({ path: file });
+}
+
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({
   ...devices["Pixel 7"],
@@ -165,39 +207,38 @@ await page.getByTestId("choose-3").click();
 const sheet = page.getByTestId("dish-chooser");
 const builder = sheet.getByTestId("drink-builder");
 await builder.waitFor({ state: "visible" });
-await page.waitForTimeout(2200);
-await sheet.screenshot({ path: path.join(out, "cup-builder-default.png") });
-await builder.screenshot({ path: path.join(out, "cup-builder-default-closeup.png") });
+await waitForCup(page);
 
+await sheet.screenshot({ path: path.join(out, "cup-builder-default.png") });
+await shotCup(page, builder, path.join(out, "cup-builder-default-closeup.png"));
+
+// Customise without scrolling the cup away: sticky band keeps it visible.
 await sheet.getByTestId("choice-large").check();
 await sheet.getByTestId("choice-sugar-50").check();
 await sheet.getByTestId("choice-ice-less").check();
 await sheet.getByTestId("choice-pearls").check();
 await sheet.getByTestId("choice-pudding").check();
-await page.waitForTimeout(1800);
-// Keep the cup in frame for these shots.
-await builder.scrollIntoViewIfNeeded();
-await page.waitForTimeout(400);
-await builder.screenshot({ path: path.join(out, "cup-builder-with-pearls.png") });
+await page.waitForTimeout(900);
+await shotCup(page, builder, path.join(out, "cup-builder-with-pearls.png"));
 
 const canvas = sheet.locator(".drink-builder__canvas");
 const box = await canvas.boundingBox();
-if (box) {
-  const cx = box.x + box.width / 2;
-  const cy = box.y + box.height / 2;
-  await page.mouse.move(cx, cy);
-  await page.mouse.wheel(0, -520);
-  await page.waitForTimeout(900);
-  await builder.screenshot({ path: path.join(out, "cup-builder-zoomed.png") });
+if (!box) throw new Error("Cup canvas has no box");
+const cx = box.x + box.width / 2;
+const cy = box.y + box.height / 2;
+await page.mouse.move(cx, cy);
+await page.mouse.wheel(0, -560);
+await page.waitForTimeout(700);
+await waitForCup(page);
+await builder.screenshot({ path: path.join(out, "cup-builder-zoomed.png") });
 
-  await page.mouse.move(cx - 50, cy);
-  await page.mouse.down();
-  await page.mouse.move(cx + 110, cy + 20, { steps: 22 });
-  await page.mouse.up();
-  await page.waitForTimeout(900);
-  await builder.screenshot({ path: path.join(out, "cup-builder-spun.png") });
-  await page.waitForTimeout(1000);
-}
+await page.mouse.move(cx - 40, cy);
+await page.mouse.down();
+await page.mouse.move(cx + 120, cy + 15, { steps: 24 });
+await page.mouse.up();
+await page.waitForTimeout(1100);
+await waitForCup(page);
+await builder.screenshot({ path: path.join(out, "cup-builder-spun.png") });
 
 await context.close();
 await browser.close();

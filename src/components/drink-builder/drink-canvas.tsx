@@ -1,7 +1,7 @@
 "use client";
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MathUtils, Vector3 } from "three";
 import type { DrinkVisualState } from "@/lib/drink-visuals";
 import { CupScene } from "./cup-scene";
@@ -149,10 +149,93 @@ function SpringOrbit({ reducedMotion }: { reducedMotion: boolean }) {
   return null;
 }
 
-export default function DrinkCanvas({ visual, reducedMotion }: { visual: DrinkVisualState; reducedMotion: boolean }) {
+/** Signals first paint and redraws when the cup returns into view after a scroll. */
+function CanvasHealth({ onReady, onLost }: { onReady: () => void; onLost: () => void }) {
+  const { gl, invalidate } = useThree();
+  const frames = useRef(0);
+  const readyRef = useRef(onReady);
+  const lostRef = useRef(onLost);
+
+  useEffect(() => {
+    readyRef.current = onReady;
+    lostRef.current = onLost;
+  }, [onReady, onLost]);
+
+  useFrame(() => {
+    frames.current += 1;
+    if (frames.current === 2) readyRef.current();
+  });
+
+  useEffect(() => {
+    const canvas = gl.domElement;
+
+    const redraw = () => {
+      const parent = canvas.parentElement;
+      if (!parent) return;
+      const rect = parent.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) return;
+      gl.setSize(rect.width, rect.height, false);
+      invalidate();
+      readyRef.current();
+    };
+
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      window.setTimeout(() => lostRef.current(), 0);
+    };
+
+    // Mobile Chrome often clears a WebGL canvas after it leaves an overflow
+    // scroller; redraw when it is visible again.
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting && entry.intersectionRatio > 0.05)) {
+          redraw();
+        }
+      },
+      { threshold: [0, 0.05, 0.25, 0.5] },
+    );
+    io.observe(canvas);
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") redraw();
+    };
+
+    canvas.addEventListener("webglcontextlost", onContextLost, false);
+    canvas.addEventListener("webglcontextrestored", redraw, false);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pageshow", redraw);
+    const boot = window.requestAnimationFrame(() => redraw());
+
+    return () => {
+      window.cancelAnimationFrame(boot);
+      io.disconnect();
+      canvas.removeEventListener("webglcontextlost", onContextLost);
+      canvas.removeEventListener("webglcontextrestored", redraw);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pageshow", redraw);
+    };
+  }, [gl, invalidate]);
+
+  return null;
+}
+
+export default function DrinkCanvas({
+  visual,
+  reducedMotion,
+  onReady,
+}: {
+  visual: DrinkVisualState;
+  reducedMotion: boolean;
+  onReady?: () => void;
+}) {
+  // Remount the whole Canvas if the GPU context is lost (blank stage after scroll).
+  const [epoch, setEpoch] = useState(0);
+
   return (
     <Canvas
+      key={epoch}
       className="touch-none"
+      data-testid="drink-canvas"
       dpr={[1, 1.5]}
       camera={{ position: DEFAULT_POS.toArray(), fov: 36, near: 0.1, far: 40 }}
       gl={{
@@ -160,6 +243,8 @@ export default function DrinkCanvas({ visual, reducedMotion }: { visual: DrinkVi
         alpha: true,
         powerPreference: "high-performance",
         stencil: false,
+        // Keeps the last frame when the canvas is briefly off-screen or screenshotted.
+        preserveDrawingBuffer: true,
       }}
       shadows={false}
       frameloop="always"
@@ -167,11 +252,12 @@ export default function DrinkCanvas({ visual, reducedMotion }: { visual: DrinkVi
         gl.setClearColor(0x000000, 0);
       }}
     >
-      <ambientLight intensity={0.85} />
-      <directionalLight position={[3, 5, 2]} intensity={1.15} />
-      <directionalLight position={[-2, 1.5, -2]} intensity={0.35} />
+      <ambientLight intensity={0.9} />
+      <directionalLight position={[3, 5, 2]} intensity={1.2} />
+      <directionalLight position={[-2, 1.5, -2]} intensity={0.4} />
       <CupScene visual={visual} reducedMotion={reducedMotion} />
       <SpringOrbit reducedMotion={reducedMotion} />
+      <CanvasHealth onReady={() => onReady?.()} onLost={() => setEpoch((n) => n + 1)} />
     </Canvas>
   );
 }
