@@ -97,16 +97,18 @@ test.describe("the demo shops", () => {
     await page.getByTestId("send-order").click();
     await expect(page.getByTestId("wallet-sheet")).toBeVisible();
     await page.getByTestId("wallet-confirm").click();
-    await expect(stamped(page)).toHaveAttribute("data-kind", "paid");
+    await expect(stamped(page, "paid")).toBeVisible();
   }
 
-  /** The bill's stamp, or the order page's once the bill has gone up: with reduced motion that is 300ms later. */
-  const stamped = (page: Page) => page.getByTestId("bill-stamp").or(page.getByTestId("order-placed")).first();
+  /** The order went through: the bill's stamp says how, and once the bill has lifted off it, the order's own page does (paid, or still to pay). */
+  const stamped = (page: Page, kind: "paid" | "sent") =>
+    page.locator(`[data-testid="bill-stamp"][data-kind="${kind}"], [data-testid="order-status"][data-payment="${kind === "paid" ? "paid" : "due"}"]`).first();
 
   test("Takoyaki Party: the wallet before sending, paid at once, and the cloud moves the order to Ready", async ({ page, baseURL }) => {
     const seen = watchRequests(page, new URL(baseURL!).origin);
     await fresh(page, "demo", "Takoyaki Party");
-    await expect(page.getByTestId("allergens-1")).toContainText("Gluten");
+    // The card carries a mark; what the allergens are is on the item's sheet (DAN-114).
+    await expect(page.getByTestId("allergens-1")).toHaveText("Allergens");
     // The photos are the demo's own, served by the cloud like any shop's.
     const photo = new RegExp(`^${cloudOrigin()}/shops/demo/images/[0-9a-f]{64}/thumb\\.jpg$`);
     await expect(page.getByTestId("photo-1")).toHaveAttribute("src", photo);
@@ -115,10 +117,13 @@ test.describe("the demo shops", () => {
     await page.getByTestId("choose-1").click();
     const sheet = page.getByTestId("dish-chooser");
     await expect(sheet.getByRole("img", { name: "Original Osaka" })).toHaveAttribute("src", /\/shops\/demo\/images\/[0-9a-f]{64}\/large\.jpg$/);
+    await expect(sheet.getByTestId("chooser-allergens")).toContainText("Gluten");
     await sheet.getByTestId("choice-eight").check();
-    await expect(sheet.getByTestId("chooser-price")).toHaveText("£8.50");
+    // The price is said once, on the button: for one, then for two.
+    await expect(sheet.getByTestId("chooser-add-price")).toHaveText("£8.50");
     await sheet.getByRole("button", { name: "Add", exact: true }).click();
     await expect(sheet.getByTestId("chooser-qty")).toHaveText("2");
+    await expect(sheet.getByTestId("chooser-add-price")).toHaveText("£17.00");
     await sheet.getByTestId("chooser-add").click();
     await expect(sheet).toBeHidden();
     await expect(page.getByTestId("in-order-1")).toHaveText("2 in your order");
@@ -130,11 +135,14 @@ test.describe("the demo shops", () => {
     await page.getByTestId("pay-card").check();
     await expect(page.getByTestId("checkout-step")).toContainText("nothing is charged");
 
-    // Cancelled in the wallet: nothing is sent, and the bill is still there to pay.
+    // The bill's one button says what it does and for how much (DAN-114).
+    await expect(page.getByTestId("send-order")).toContainText("Pay £17.00");
+    // Cancelled in the wallet: it goes back down, nothing is sent, and the bill is still there to pay.
     await page.getByTestId("send-order").click();
     await expect(page.getByTestId("wallet-sheet")).toBeVisible();
     await page.getByTestId("wallet-sheet").getByRole("button", { name: "Cancel" }).click();
-    await expect(page.getByTestId("wallet-sheet")).toBeHidden();
+    await expect(page.getByTestId("wallet-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("send-order")).toHaveAttribute("data-state", "idle");
     await expect(page.getByTestId("bill-stamp")).toHaveCount(0);
     await expect(page.getByTestId("checkout-step")).toHaveAttribute("data-step", "pay");
     await expect(page).not.toHaveURL(/\/order\//);
@@ -146,7 +154,7 @@ test.describe("the demo shops", () => {
     await expect(page).toHaveURL(/\/demo\/order\/[0-9a-f]{32}$/);
     await expect(page.getByTestId("order-number")).toHaveText(/^#\d+$/);
     const number = await page.getByTestId("order-number").textContent();
-    await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid");
+    await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid");
     await expect(page.getByTestId("demo-note")).toContainText("moves on by itself");
     // Seen from the shop's side: the demo's board on its dashboard, as its visitor, in a new tab (DAN-111).
     const dashboard = page.getByTestId("demo-dashboard");
@@ -180,8 +188,8 @@ test.describe("the demo shops", () => {
     await page.getByTestId("pay-at_shop").check();
     await page.getByTestId("send-order").click();
     await expect(page.getByTestId("wallet-sheet")).toHaveCount(0);
-    await expect(stamped(page)).toHaveAttribute("data-kind", "sent");
-    await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "sent", { timeout: 10_000 });
+    await expect(stamped(page, "sent")).toBeVisible();
+    await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "due", { timeout: 10_000 });
     await expect(page.getByTestId("order-number")).toHaveText(/^#\d+$/);
 
     // Sent, and what to do now: go to the counter. Nothing says it is paid yet.
@@ -193,8 +201,8 @@ test.describe("the demo shops", () => {
     await expect(page.getByTestId("order-payment")).toHaveCount(0);
 
     // With no dashboard open the demo is the shop: it marks the order paid about 10 seconds in,
-    // and the page shows it as a card payment is shown: stamped PAID, the payment on the bill.
-    await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid", { timeout: 30_000 });
+    // and the page shows it as a card payment is shown: paid, with the payment on the bill.
+    await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid", { timeout: 30_000 });
     await expect(page.getByTestId("pay-at-counter")).toHaveCount(0);
     await expect(page.getByTestId("bill-payment")).toContainText("Paid at the shop");
     // Paid, it leaves New at the next pass.
@@ -227,7 +235,7 @@ test.describe("the demo shops", () => {
     const seen = watchRequests(page, new URL(baseURL!).origin);
     await fresh(page, "pearl-party", "Pearl Party");
     await expect(page.getByTestId("photo-1")).toHaveAttribute("src", new RegExp(`^${cloudOrigin()}/shops/pearl-party/images/[0-9a-f]{64}/thumb\\.jpg$`));
-    await expect(page.getByTestId("allergens-8")).toContainText("Milk");
+    await expect(page.getByTestId("allergens-8")).toHaveText("Allergens");
 
     // A Large Taro Milk Tea, half sugar, less ice, with pearls and egg pudding: £4.90 + £0.80 + £0.60 + £0.70.
     await page.getByTestId("choose-3").click();
@@ -235,6 +243,7 @@ test.describe("the demo shops", () => {
     // Premium template: the cup builder replaces the dish photo for drinks.
     await expect(sheet.getByTestId("drink-builder")).toBeVisible();
     await expect(sheet.getByRole("img", { name: "Taro Milk Tea" })).toBeVisible();
+    await expect(sheet.getByTestId("chooser-allergens")).toContainText("Milk");
     // The price on the button is drawn as wide as it is: measured before the sheet was open, it was drawn 0 wide.
     const buttonPrice = sheet.getByTestId("chooser-add-price");
     await expect(buttonPrice).toHaveText("£4.90");
@@ -248,7 +257,7 @@ test.describe("the demo shops", () => {
     await sheet.getByTestId("choice-pearls").check();
     await sheet.getByTestId("choice-pudding").check();
     await expect(sheet.getByTestId("choice-allergens-pudding")).toContainText("Eggs");
-    await expect(sheet.getByTestId("chooser-price")).toHaveText("£7.00");
+    await expect(buttonPrice).toHaveText("£7.00");
     await sheet.getByTestId("chooser-add").click();
     await expect(sheet).toBeHidden();
 
@@ -270,7 +279,7 @@ test.describe("the demo shops", () => {
     const status = page.getByTestId("order-status");
     await expect(status).toBeVisible({ timeout: 10_000 });
     await expect(page).toHaveURL(/\/pearl-party\/order\/[0-9a-f]{32}$/);
-    await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid");
+    await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid");
     await expect(status).toHaveAttribute("data-status", "preparing", { timeout: 25_000 });
 
     // Takoyaki Party, in the same browser, knows nothing of Pearl Party's order.
@@ -337,7 +346,7 @@ test.describe("the demo shops", () => {
     const input = (JSON.parse((await sent).postData()!) as { variables: { input: { customerName: string; phone: string; payWith: string } } }).variables.input;
     expect(input).toMatchObject({ customerName: "", phone: "", payWith: "card" });
     await expect(page.getByTestId("order-status")).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid");
+    await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid");
   });
 
   test("a demo table's old link still reaches Takoyaki Party", async ({ page }) => {

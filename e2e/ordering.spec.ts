@@ -100,6 +100,18 @@ test("the menu is painted with the shop's colour, set by the owner (DAN-92, DAN-
   await colour(null);
 });
 
+test("an address that is no page of the shop says so in the shop's own frame, with the way back (DAN-114)", async ({ page }) => {
+  await page.goto(`${site()}/no-such-page`);
+  const missing = page.getByTestId("page-missing");
+  await expect(missing).toContainText("Not on the menu");
+  // The shop's bar is over it, and the language switch works on it.
+  await expect(page.getByRole("banner")).toContainText(shop.name);
+  await page.getByRole("button", { name: "中文" }).click();
+  await expect(missing).toContainText("返回餐牌");
+  await missing.getByRole("link").click();
+  await expect(page.getByTestId("dish-1")).toBeVisible();
+});
+
 test("a sold-out item cannot be added", async ({ page, request }) => {
   const id = await itemId(request, shop, 2);
   await call(request, "mutation($id: ID!) { updateItem(id: $id, patch: { soldOut: true }) { id } }", { id });
@@ -107,7 +119,14 @@ test("a sold-out item cannot be added", async ({ page, request }) => {
   const dish = page.getByTestId("dish-2");
   await expect(dish).toContainText("Sold out");
   await expect(dish.getByRole("button", { name: /^Add/ })).toHaveCount(0);
-  await expect(page.getByTestId("allergens-1")).toContainText("Gluten");
+  // It can still be looked at: its sheet says what it is, and offers no way to add it.
+  await dish.getByRole("button").first().click();
+  const sheet = page.getByTestId("dish-chooser");
+  await expect(sheet.getByTestId("chooser-allergens")).toBeVisible();
+  await expect(sheet.getByTestId("chooser-add")).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Close" }).first().click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId("allergens-1")).toHaveText("Allergens");
   await call(request, "mutation($id: ID!) { updateItem(id: $id, patch: { soldOut: false }) { id } }", { id });
 });
 
@@ -139,9 +158,9 @@ test("a pay-at-the-counter order waits to be paid, then is followed live until i
   const refused = (await early.json()) as { errors?: { extensions?: { code?: string } }[] };
   expect(refused.errors?.[0]?.extensions?.code).toBe("payment_due");
   await expect(status).toHaveAttribute("data-status", "new");
-  // The shop marks it paid: the page shows it as a card payment is shown, stamped PAID with the payment on the bill.
+  // The shop marks it paid: the page shows it as a card payment is shown, paid, with the payment on the bill.
   await call(request, "mutation($id: ID!) { markOrderPaid(id: $id) { id } }", { id });
-  await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid", { timeout: 5000 });
+  await expect(status).toHaveAttribute("data-payment", "paid", { timeout: 5000 });
   await expect(page.getByTestId("counter-next")).toHaveCount(0);
   await expect(page.getByTestId("bill-payment")).toContainText("Paid at the shop");
   const step = async (next: string, words: string) => {
@@ -179,17 +198,26 @@ test("a card order is paid on the bill and reaches the shop once Stripe says so"
   await expect(page.getByTestId("bill-paying")).toBeVisible();
   // Stripe's two parts are both stand-ins here: Apple Pay and Google Pay's buttons (DAN-101), with no wallet on this browser, and the card form.
   await expect(page.getByTestId("stub-card-form").last()).toBeVisible();
-  await page.getByTestId("pay-button").click();
+  // The bill has one Pay button, at its foot (DAN-114): the amount, a spinner while Stripe has the payment, then "Paid".
+  const pay = page.getByTestId("pay-button");
+  await expect(pay).toHaveCount(1);
+  await expect(pay).toHaveAttribute("data-state", "idle");
+  await expect(pay).toContainText(/Pay £\d/);
+  await pay.click();
+  await expect(pay).toHaveAttribute("data-state", "busy");
 
   // Stripe confirms: its signed notice reaches the cloud, and the order goes to the shop.
   await cardPaid(request, shop);
   await expect(page.getByTestId("bill-stamp")).toHaveAttribute("data-kind", "paid", { timeout: 15_000 });
+  await expect(pay).toHaveAttribute("data-state", "done");
+  await expect(pay).toContainText("Paid");
   const status = page.getByTestId("order-status");
   await expect(status).toBeVisible({ timeout: 10_000 });
   await expect(status).toHaveAttribute("data-status", "new");
   await expect(page.getByTestId("order-number")).toContainText("#");
-  // Paid online, its ticket is stamped PAID, and no line says how it is to be paid (DAN-101).
-  await expect(page.getByTestId("order-placed")).toHaveAttribute("data-kind", "paid");
+  // Paid online: the bill says so, and no line says how it is to be paid (DAN-101).
+  await expect(status).toHaveAttribute("data-payment", "paid");
+  await expect(page.getByTestId("bill-payment")).toContainText("Paid");
   await expect(page.getByTestId("order-payment")).toHaveCount(0);
   await expect(page.getByTestId("card-payment")).toHaveCount(0);
 });

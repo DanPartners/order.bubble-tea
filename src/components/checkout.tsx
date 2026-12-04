@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { CreditCard, Landmark, ShoppingBag, Truck } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ApiError, deliveryQuote, knowsConstraints, photoUrl, placeOrder, quote as askQuote } from "@/lib/api";
 import { add, allergensIn, lines, MAX_ORDER_PENCE, orderLines, total } from "@/lib/basket";
 import { amountLabel, formatPence, primaryName, secondaryName, signedPence } from "@/lib/format";
@@ -12,14 +13,16 @@ import type { DeliveryQuote, Menu, OrderLineInput, PayWith, PublicOrder, Quote, 
 import { reloadShop, useConstraintGroups } from "@/lib/use-shop";
 import { notePlaced } from "@/lib/placed";
 import { useLeaving } from "@/lib/use-leaving";
+import { prefersStill } from "@/lib/use-media";
 import { ALLERGENS_GROUP, applying, carriedIn, nameOf, namesIn, sentenceOf } from "@/lib/constraints";
 import { firstProblemStep, nextStep, placeIn, previousStep, reachable, stepForError, stepNamed, stepOfProblem, stepsFor, type Problem } from "@/lib/checkout-steps";
 import { backToStep, goToStep, replaceStep, useStepName } from "@/lib/use-checkout-step";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 import { Roll } from "@/stageshow/kit/motion/Roll";
+import { BillButton, BillFoot } from "./bill-foot";
 import { WalletSheet } from "./pay";
 import { Figure } from "./rolling";
-import { ArrowIcon, Button, Field, Hint, IconButton, Kicker, LinkButton, MinusIcon, Notice, PlusIcon } from "./ui";
+import { ArrowIcon, Button, Field, Hint, IconButton, LinkButton, MinusIcon, Notice, PlusIcon } from "./ui";
 
 /** The button is always on screen, so what is wrong may not be: bring the first of it into view. */
 function showProblem(form: HTMLElement | null) {
@@ -339,7 +342,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
     // The shop frame says why (not taking orders, or a table link to switch); the bill only that it cannot be sent now.
     return (
       <div className="px-5 py-6">
-        <Notice tone="alert">{t("orderingClosed")}</Notice>
+        <Notice tone="warn">{t("orderingClosed")}</Notice>
       </div>
     );
   }
@@ -371,28 +374,18 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
     : current.kind === "order"
       ? !known || tooLarge || (belowMinimum && offer.ways.length === 1)
       : current.kind === "way" && belowMinimum;
-  // The delivery fee and the total: with the order, and again where it is sent.
-  const totals = (
-    <>
-      <Collapse open={Boolean(fee)}>
-        {fee ? (
-          <div className="flex items-baseline justify-between pt-3 text-ink-soft" data-testid="checkout-fee">
-            <span>{t("deliveryFee")}</span>
-            <span className="font-display tabular-nums">
-              <Roll>{formatPence(fee)}</Roll>
-            </span>
-          </div>
-        ) : null}
-      </Collapse>
-      <div className="mt-3 flex items-baseline justify-between">
-        <Kicker>{t("total")}</Kicker>
-        <span className="font-display text-3xl font-extrabold tracking-tight">
-          {/* While the shop works it out again the last total stays, dimmed; one that could not be worked out is not shown. */}
-          <Figure value={known ? formatPence(sum) : priceFailed ? "…" : null} live align="end" testId="checkout-total" />
-        </span>
-      </div>
-      <Hint className="mt-1">{known || priceFailed ? t("totalNote") : t("priceWorking")}</Hint>
-    </>
+  // The delivery fee, a line of the bill: with the order, and again where it is paid. The total is at the bill's foot, once (DAN-114).
+  const feeLine = (
+    <Collapse open={Boolean(fee)}>
+      {fee ? (
+        <div className="flex items-baseline justify-between pt-3 text-ink-soft" data-testid="checkout-fee">
+          <span>{t("deliveryFee")}</span>
+          <span className="font-display tabular-nums">
+            <Roll>{formatPence(fee)}</Roll>
+          </span>
+        </div>
+      ) : null}
+    </Collapse>
   );
   const underMinimum = (
     <Collapse open={belowMinimum}>
@@ -417,32 +410,27 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
   return (
     // One step at a time, each the whole bill (DAN-76, DAN-101). The gaps between a step's parts are each part's own, so a part that opens (the delivery address, an error) brings its gap with it.
     <form ref={form} onSubmit={submit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6" inert={!billOpen || undefined}>
-        {/* The way back and where the customer is. These stay while the step under them changes. */}
+      <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6" inert={!billOpen || undefined}>
+        {/* The way back and where the customer is, said once (DAN-114). These stay while the step under them changes: the way back fades in, and the step's number rolls. */}
         <div className="flex min-h-control items-center justify-between gap-4">
-          {before ? (
-            <LinkButton className="inline-flex items-center gap-1.5 text-sm no-underline" disabled={busy} onClick={() => backToStep(before.id, before.id === steps[0].id)} data-testid="checkout-back">
-              <ArrowIcon back />
-              {t("back")}
-            </LinkButton>
-          ) : (
-            <span />
-          )}
-          <p id="checkout-progress" className="rounded-full bg-paper-deep/60 px-3 py-1 type-label text-ink-soft" data-testid="checkout-progress">
-            {t("stepOf").replace("{n}", String(place.number)).replace("{count}", String(place.of))}
+          <LinkButton
+            className={`text-sm transition-opacity duration-200 ${before ? "" : "pointer-events-none opacity-0"}`}
+            disabled={Boolean(before) && busy}
+            tabIndex={before ? undefined : -1}
+            aria-hidden={!before || undefined}
+            onClick={() => (before ? backToStep(before.id, before.id === steps[0].id) : undefined)}
+            data-testid={before ? "checkout-back" : undefined}
+          >
+            <ArrowIcon back />
+            {t("back")}
+          </LinkButton>
+          <p id="checkout-progress" className="rounded-full bg-tint-2 px-3 py-1 type-label text-ink-soft" data-testid="checkout-progress">
+            <Roll>{t("stepOf").replace("{n}", String(place.number)).replace("{count}", String(place.of))}</Roll>
           </p>
         </div>
-        {/* The same said as a line: a part for each step, filled as far as this one. */}
-        <ol className="mt-1 flex gap-1.5" aria-hidden="true">
-          {steps.map((step, index) => (
-            <li key={index} className="relative h-1 flex-1 overflow-hidden rounded-full bg-paper-deep">
-              <span className="step-fill absolute inset-0 rounded-full bg-accent" data-on={index < place.number || undefined} style={{ transitionDelay: `${index * 60}ms` }} />
-            </li>
-          ))}
-        </ol>
 
-        {/* Keyed by the step, so each one arrives as a page of its own, from the side it is on. */}
-        <section key={shown} className={arrival} data-testid="checkout-step" data-step={shown}>
+        {/* Keyed by the step, so each one arrives as a page of its own, from the side it is on, as the one before hands over to it. */}
+        <StepPage key={shown} how={arrival} data-testid="checkout-step" data-step={shown}>
           {current.kind === "order" ? <div className="mt-4">{receipt}</div> : null}
           <h2 ref={heading} tabIndex={-1} aria-describedby="checkout-progress" className={`${current.kind === "order" ? "sr-only" : "mt-5 type-section"} outline-none`}>
             {title}
@@ -549,7 +537,8 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
                   })}
                 </fieldset>
               ) : null}
-              <div className="pb-1">{totals}</div>
+              {feeLine}
+              <Hint className="mt-3">{known || priceFailed ? t("totalNote") : t("priceWorking")}</Hint>
               <Collapse open={Boolean(priceFailed)}>
                 {priceFailed ? (
                   <div className="space-y-2 pt-3" data-testid="price-failed">
@@ -607,7 +596,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
               {/* Opens its own height when delivery is picked, and closes when it is not; closed, nothing of it is there to reach. */}
               <Collapse open={way === "delivery"} inert={way !== "delivery"}>
                 {way === "delivery" ? (
-                  <div className="mt-5 space-y-stack rounded-card bg-card p-4 shadow-card" data-testid="delivery-address">
+                  <div className="mt-5 space-y-stack rounded-card border border-rule bg-card p-4" data-testid="delivery-address">
                     <Field id="address" label={t("deliveryAddress")} value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="street-address" maxLength={120} error={told("address", "needAddress")} />
                     <Field id="postcode" label={t("postcode")} value={postcode} onChange={(e) => setPostcode(e.target.value)} autoComplete="postal-code" maxLength={10} error={told("postcode", "needPostcode")} />
                     {quoted ? (
@@ -645,7 +634,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
 
           {/* One page, one box and one tick for each group asked. */}
           {checking ? (
-            <div className="mt-5 rounded-card bg-card p-5 shadow-card" data-testid={isAllergens ? "allergen-check" : `constraint-check-${checking.id}`} data-constraint={checking.id}>
+            <div className="mt-5 rounded-card border border-rule bg-card p-5" data-testid={isAllergens ? "allergen-check" : `constraint-check-${checking.id}`} data-constraint={checking.id}>
               {names.length ? (
                 <ul className="flex flex-wrap gap-2">
                   {names.map((entry) => (
@@ -657,7 +646,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
               ) : isAllergens ? (
                 <p className="text-ink-soft">{t("allergenCheckNone")}</p>
               ) : null}
-              <label className={`flex min-h-control cursor-pointer items-start gap-3 rounded-2xl border-[1.5px] border-rule p-3.5 transition-colors has-checked:border-accent has-checked:bg-accent-tint ${names.length || isAllergens ? "mt-4" : ""}`}>
+              <label className={`flex min-h-control cursor-pointer items-start gap-3 rounded-2xl border border-rule p-3.5 transition-colors has-checked:border-accent has-checked:bg-accent-tint ${names.length || isAllergens ? "mt-4" : ""}`}>
                 <input
                   type="checkbox"
                   className="mt-0.5 size-5 shrink-0"
@@ -669,7 +658,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
               </label>
               <Collapse open={missing}>
                 {missing ? (
-                  <p className="pt-2 type-hint font-medium text-accent-ink" role="alert">
+                  <p className="pt-2 type-hint font-medium text-bad-ink" role="alert">
                     {isAllergens ? t("needConfirm") : t("needConfirmGroup")}
                   </p>
                 ) : null}
@@ -678,7 +667,7 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
           ) : null}
 
           {current.kind === "details" ? (
-            <div className="mt-5 space-y-stack rounded-card bg-card p-5 shadow-card">
+            <div className="mt-5 space-y-stack rounded-card border border-rule bg-card p-5">
               <Field id="name" label={t("name")} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} error={told("name", "needName")} />
               <Field id="phone" label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" inputMode="tel" maxLength={25} hint={t("phoneHint")} error={told("phone", "needPhone")} />
               <Field id="notes" label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} />
@@ -722,27 +711,19 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
                   <PayOption value="bank_transfer" current={payWith} onChange={setPayWith} icon="bank" title={t("payBank")} hint={t("payBankHint")} />
                 ) : null}
               </fieldset>
-              <div className="mt-4 border-t border-dashed border-slip-ink/25 pb-1">{totals}</div>
+              {feeLine}
             </>
           ) : null}
-        </section>
+        </StepPage>
       </div>
 
-      {/* The total and the way on, at the foot of the bill (DAN-66, DAN-101): "Confirm" on the bill, "Continue" on each step, and on the last the button that sends the order. */}
-      <div className="border-t border-dashed border-slip-ink/25 px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]" data-testid="checkout-bar" inert={!billOpen || undefined}>
-        <div className="flex items-center gap-4">
-          <div className="shrink-0">
-            <p className="type-label leading-tight text-ink-soft">{t("stickyTotal")}</p>
-            <p className="font-display text-2xl leading-tight font-extrabold">
-              <Figure value={known ? formatPence(sum) : priceFailed ? "…" : null} testId="bar-total" />
-            </p>
-          </div>
-          <Button type="submit" variant="accent" className="min-h-14 min-w-0 flex-1 text-lg" disabled={busy || held} data-testid={last ? "send-order" : "checkout-next"}>
-            <Roll variant="fade">{!last ? (current.kind === "order" ? t("confirmBill") : t("next")) : busy ? t("sending") : payWith === "card" ? t("continueToPay") : t("send")}</Roll>
-            {busy ? null : <ArrowIcon className="size-5" />}
-          </Button>
-        </div>
-      </div>
+      {/* The total and the way on, at the foot of the bill (DAN-66, DAN-101): "Confirm" on the bill, "Continue" on each step, and on the last the button that sends the order. A demo's card is paid from this button, so it says so. */}
+      <BillFoot total={<Figure value={known ? formatPence(sum) : priceFailed ? "…" : null} live testId="checkout-total" />} data-testid="checkout-bar" inert={!billOpen || undefined}>
+        <BillButton type="submit" state={busy ? "busy" : "idle"} done={t("stampSent")} disabled={held && !busy} data-testid={last ? "send-order" : "checkout-next"}>
+          <Roll variant="fade">{!last ? (current.kind === "order" ? t("confirmBill") : t("next")) : payWith !== "card" ? t("send") : shop.demo ? `${t("payNow")} ${known ? formatPence(sum) : ""}`.trim() : t("continueToPay")}</Roll>
+          <ArrowIcon className="size-5" />
+        </BillButton>
+      </BillFoot>
       {wallet ? (
         <WalletSheet
           shop={shop}
@@ -758,41 +739,53 @@ export function Checkout({ shop, menu, bill: { open: billOpen, scroller, onPlace
   );
 }
 
+/**
+ * One step of the checkout, as a page of the bill. It arrives from the side
+ * it is on, and the step before hands over to it (DAN-114): as that step is
+ * taken away a still copy of it stays where it stood and fades while the new
+ * one comes in, so the bill is never blank between two steps. The copy is for
+ * the eye only: it has no names or ids, and cannot be reached or read out.
+ */
+function StepPage({ how, children, ...props }: { how: string; children: React.ReactNode } & Record<`data-${string}`, string>) {
+  const page = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const node = page.current;
+    // Run as this step is taken away, while it is still on the page.
+    return () => {
+      const parent = node?.parentElement;
+      if (!node || !parent || prefersStill()) return;
+      const ghost = node.cloneNode(true) as HTMLElement;
+      for (const element of [ghost, ...ghost.querySelectorAll<HTMLElement>("[id], [name], [for], [data-testid]")]) {
+        for (const name of ["id", "name", "for", "data-testid", "data-step"]) element.removeAttribute(name);
+      }
+      ghost.inert = true;
+      ghost.setAttribute("aria-hidden", "true");
+      ghost.className = "step-ghost";
+      // Where it stood, as it was scrolled: the bill goes back to its top for the new step.
+      Object.assign(ghost.style, { top: `${node.offsetTop - parent.scrollTop}px`, left: `${node.offsetLeft}px`, width: `${node.offsetWidth}px`, height: `${Math.min(node.offsetHeight, parent.clientHeight - (node.offsetTop - parent.scrollTop))}px` });
+      parent.append(ghost);
+      const gone = () => ghost.remove();
+      ghost.addEventListener("animationend", gone, { once: true });
+      window.setTimeout(gone, 400);
+    };
+  }, []);
+  return (
+    <section ref={page} className={how} {...props}>
+      {children}
+    </section>
+  );
+}
+
 type ChoiceIcon = "card" | "collect" | "bank" | "delivery";
 
-/** A small drawing for each way to pay or to get the order. */
+const CHOICE_ICONS = { card: CreditCard, collect: ShoppingBag, bank: Landmark, delivery: Truck } as const;
+
+/** An icon for each way to pay or to get the order, from the one set (DAN-114). */
 function ChoiceGlyph({ icon }: { icon: ChoiceIcon }) {
-  const paths: Record<ChoiceIcon, React.ReactNode> = {
-    card: (
-      <>
-        <rect x="3" y="6" width="18" height="13" rx="2.5" />
-        <path d="M3 10.5h18M7 15h4" />
-      </>
-    ),
-    collect: (
-      <>
-        <path d="M5 9h14l-1.2 10.2a1.5 1.5 0 0 1-1.5 1.3H7.7a1.5 1.5 0 0 1-1.5-1.3L5 9Z" />
-        <path d="M9 9V7a3 3 0 0 1 6 0v2" />
-      </>
-    ),
-    bank: (
-      <>
-        <path d="M4 10h16M12 4l8 4H4l8-4ZM6 10v7M10 10v7M14 10v7M18 10v7M4 20h16" />
-      </>
-    ),
-    delivery: (
-      <>
-        <path d="M3 7h11v9H3zM14 10h4l3 3v3h-7" />
-        <circle cx="7" cy="17.5" r="1.8" />
-        <circle cx="17" cy="17.5" r="1.8" />
-      </>
-    ),
-  };
+  const Icon = CHOICE_ICONS[icon];
   return (
     <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent-tint text-accent-ink">
-      <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        {paths[icon]}
-      </svg>
+      <Icon className="size-5" strokeWidth={2} />
     </span>
   );
 }
@@ -815,11 +808,11 @@ function PayOption({
   return <Choice name="pay" testId={`pay-${value}`} checked={current === value} onChange={() => onChange(value)} icon={icon} title={title} hint={hint} />;
 }
 
-/** One of several, as a card: its drawing, its name and what it means, and a mark when it is the one chosen. */
+/** One of several, as a card: its icon, its name and what it means. The chosen one has a line and a 1px ring in the shop's colour, not a fill (DAN-114). */
 function Choice({ name, testId, checked, onChange, icon, title, hint }: { name: string; testId: string; checked: boolean; onChange: () => void; icon: ChoiceIcon; title: string; hint: string }) {
   return (
     <label
-      className={`press flex min-h-16 cursor-pointer items-center gap-3.5 rounded-card border-[1.5px] bg-card p-3.5 shadow-card ${checked ? "border-accent bg-accent-wash ring-4 ring-accent/12" : "border-transparent hover:border-rule"}`}
+      className={`press flex min-h-16 cursor-pointer items-center gap-3.5 rounded-card border bg-card p-3.5 ${checked ? "border-accent ring-1 ring-accent" : "border-rule hover:border-ink/25"}`}
     >
       <ChoiceGlyph icon={icon} />
       <span className="min-w-0 flex-1">
