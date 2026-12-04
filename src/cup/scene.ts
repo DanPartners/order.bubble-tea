@@ -1,6 +1,7 @@
 import { BoxGeometry, DirectionalLight, Mesh, MeshBasicMaterial, NeutralToneMapping, PerspectiveCamera, PMREMGenerator, Scene, WebGLRenderer } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { STRAW_ABOVE, type CupDims } from "./dims";
+import type { CupDims } from "./dims";
+import { FIELD, fit, heightAt, WHOLE_PITCH } from "./frame";
 
 /**
  * What the cup is drawn with and lit by, shared by the live stage and the
@@ -70,7 +71,7 @@ export type View = { yaw: number; pitch: number; zoom: number; at: number };
 
 export const VIEWS = {
   /** The whole cup, turned a little. */
-  whole: { yaw: 0.5, pitch: 0.14, zoom: 1, at: 0.5 },
+  whole: { yaw: 0.5, pitch: WHOLE_PITCH, zoom: 1, at: 0.5 },
   /** Low, by the syrup at the bottom. */
   sugar: { yaw: 0.05, pitch: 0.09, zoom: 1.42, at: 0.26 },
   /** From above, into the open cup. */
@@ -81,15 +82,11 @@ export const VIEWS = {
 
 export type ViewName = keyof typeof VIEWS;
 
-export const FIELD = 24;
-
 /** Puts the camera for a view of a cup of these dimensions, in a picture this much wider than tall. */
 export function aim(camera: PerspectiveCamera, view: View, dims: CupDims, aspect: number): void {
-  const tall = dims.h + STRAW_ABOVE + 0.1;
-  const wide = (dims.rt + 0.08) * 2;
-  const half = Math.tan((FIELD * Math.PI) / 360);
-  const distance = (Math.max(tall / 2 / half, wide / 2 / (half * aspect)) * 1.07) / view.zoom;
-  const y = -0.04 + tall * view.at;
+  const { tall, distance: whole } = fit(dims, aspect);
+  const distance = whole / view.zoom;
+  const y = heightAt(tall, view.at);
   camera.fov = FIELD;
   camera.aspect = aspect;
   camera.near = 0.1;

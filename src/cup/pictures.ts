@@ -13,9 +13,9 @@ export type PictureSize = "card" | "line";
 
 /** In real pixels: sharp on a phone's screen at the size the page shows them. */
 const SIZES: Record<PictureSize, [number, number]> = { card: [360, 468], line: [132, 172] };
-/** The share of a picture's height to its width, for the page to lay it out before it is drawn. */
-export const PICTURE_SHAPE = SIZES.card[1] / SIZES.card[0];
 const KEPT = 40;
+/** How much of a picture, at its foot, the ground thins out over. */
+const FOOT = 0.035;
 
 type Job = { key: string; look: DrinkVisualState; accent: string; size: PictureSize; done: (picture: HTMLCanvasElement | null) => void };
 
@@ -67,7 +67,16 @@ function work(): void {
       picture = document.createElement("canvas");
       picture.width = width;
       picture.height = height;
-      picture.getContext("2d")!.drawImage(made.renderer.domElement, 0, 0);
+      const pen = picture.getContext("2d")!;
+      pen.drawImage(made.renderer.domElement, 0, 0);
+      // The shadow the cup stands in runs off the foot of the picture: it thins to nothing there, so no edge is seen.
+      const from = Math.round(height * (1 - FOOT));
+      const thin = pen.createLinearGradient(0, from, 0, height);
+      thin.addColorStop(0, "rgba(0, 0, 0, 0)");
+      thin.addColorStop(1, "rgba(0, 0, 0, 1)");
+      pen.globalCompositeOperation = "destination-out";
+      pen.fillStyle = thin;
+      pen.fillRect(0, from, width, height - from);
       kept.set(job.key, picture);
       // The oldest goes when there are too many.
       if (kept.size > KEPT) kept.delete(kept.keys().next().value!);

@@ -236,7 +236,10 @@ test.describe("the demo shops", () => {
   test("Pearl Party: a drink's size, sugar, ice and toppings on the bill, paid with the wallet, its own order", async ({ page, baseURL }) => {
     const seen = watchRequests(page, new URL(baseURL!).origin);
     await fresh(page, "pearl-party", "Pearl Party");
-    await expect(page.getByTestId("photo-1")).toHaveAttribute("src", new RegExp(`^${cloudOrigin()}/shops/pearl-party/images/[0-9a-f]{64}/thumb\\.jpg$`));
+    // A drink's picture is its cup, drawn by the site (DAN-120): its card has no photo.
+    await expect(page.getByTestId("cup-1")).toBeVisible();
+    await expect(page.getByTestId("cup-11")).toBeAttached();
+    await expect(page.locator('[data-testid^="photo-"]')).toHaveCount(0);
     await expect(page.getByTestId("allergens-8")).toHaveText("Allergens");
 
     // A Large Taro Milk Tea, half sugar, less ice, with pearls and egg pudding: £4.90 + £0.80 + £0.60 + £0.70.
@@ -247,6 +250,9 @@ test.describe("the demo shops", () => {
     await expect(sheet.getByTestId("cup-live")).toBeVisible();
     await expect.poll(async () => (await sheet.boundingBox())?.height).toBe(page.viewportSize()!.height);
     await expect(sheet.getByRole("img", { name: "Taro Milk Tea" })).toBeVisible();
+    // The card's cup travels to the stage and the live cup takes over: nothing of it is left on the way, and the card has its cup back.
+    await expect(sheet.locator(".studio__traveller")).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.getByTestId("cup-3")).not.toHaveAttribute("data-away");
     await expect(sheet.getByTestId("chooser-allergens")).toContainText("Milk");
     // The price on the button is drawn as wide as it is: measured before the sheet was open, it was drawn 0 wide.
     const buttonPrice = sheet.getByTestId("chooser-add-price");

@@ -410,6 +410,16 @@ export function resolveDrinkVisual(item: MenuItem, selectedIds: string[], config
   };
 }
 
+/**
+ * A colour that stands for the drink, for what is put around its cup (its
+ * card on the menu, the studio's stage): the drink's own, and for a pale
+ * drink with streaks down it, some of the streaks' colour too.
+ */
+export function drinkTint(look: DrinkVisualState): string {
+  const { liquid } = look;
+  return liquid.streaks ? mixHex(liquid.top, liquid.streaks, 0.4) : liquid.top;
+}
+
 /** What part of the cup a group of choices is about. */
 export type DrinkAspect = "size" | "sugar" | "ice" | "toppings";
 

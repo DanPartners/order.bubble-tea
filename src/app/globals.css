@@ -1134,6 +1134,74 @@ dialog.studio[data-closing] .studio__paper {
 }
 
 /* The cup's stage: light where the cup stands, the shop's colour around it. */
+/*
+ * A drink on the menu (DAN-120): its cup, standing in light on the drink's
+ * own colour (`--drink`), over its name and price.
+ */
+.cup-card {
+  position: relative;
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid color-mix(in oklab, var(--drink) 26%, var(--dan-rule));
+  border-radius: var(--radius-card);
+  background: linear-gradient(180deg, color-mix(in oklab, var(--drink) 30%, var(--dan-paper-raised)) 0%, color-mix(in oklab, var(--drink) 14%, var(--dan-paper-raised)) 46%, var(--dan-paper-raised) 74%);
+}
+.cup-card__stage {
+  position: relative;
+  aspect-ratio: 1 / 1.1;
+  pointer-events: none;
+  background: radial-gradient(58% 48% at 50% 56%, color-mix(in oklab, var(--dan-paper-raised) 88%, transparent) 0%, color-mix(in oklab, var(--dan-paper-raised) 40%, transparent) 58%, transparent 100%);
+}
+.cup-card__cup {
+  position: absolute;
+  bottom: 2%;
+  left: 50%;
+  height: 96%;
+  aspect-ratio: 180 / 234;
+  translate: -50% 0;
+  transition: translate 0.32s var(--ease-arrive), scale 0.32s var(--ease-arrive);
+  transform-origin: 50% 90%;
+}
+/* Its cup has gone to the studio: the card waits without it. */
+.cup-card__cup[data-away] {
+  visibility: hidden;
+}
+.cup-card[data-sold-out] {
+  border-color: var(--dan-rule);
+  background: var(--dan-paper-raised);
+}
+.cup-card[data-sold-out] .cup-card__cup {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .cup-card:not([data-sold-out]):hover .cup-card__cup {
+    scale: 1.04;
+  }
+}
+
+/*
+ * The card's cup on its way to the studio's stage. It is outside the paper,
+ * which is moving, and is placed where the live cup will stand.
+ */
+.studio__traveller {
+  position: fixed;
+  z-index: 3;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  transition: opacity 0.18s var(--ease-arrive);
+  will-change: transform;
+}
+.studio__traveller[data-leaving] {
+  opacity: 0;
+}
+/* The live cup waits, unseen, for the one from the card. */
+.studio__cup--held {
+  visibility: hidden;
+}
+
 .studio__stage {
   grid-area: stage;
   position: relative;
@@ -1146,7 +1214,7 @@ dialog.studio[data-closing] .studio__paper {
   overflow: clip;
   background:
     radial-gradient(62% 46% at 50% 62%, var(--dan-paper-raised) 0%, color-mix(in oklab, var(--dan-paper-raised) 55%, transparent) 55%, transparent 100%),
-    linear-gradient(180deg, color-mix(in oklab, var(--dan-accent) 24%, var(--dan-paper-raised)), color-mix(in oklab, var(--dan-accent) 10%, var(--dan-paper)));
+    linear-gradient(180deg, color-mix(in oklab, var(--drink, var(--dan-accent)) 30%, var(--dan-paper-raised)), color-mix(in oklab, var(--drink, var(--dan-accent)) 12%, var(--dan-paper)));
 }
 
 .studio__title {

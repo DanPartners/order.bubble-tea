@@ -2,10 +2,12 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CupLive } from "@/cup/cup-live";
+import { CupStill } from "@/cup/cup-still";
+import { PICTURE_ASPECT, pictureOver } from "@/cup/frame";
 import type { ViewName } from "@/cup/scene";
 import { firstChoices, MAX_QTY } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
-import { choiceSwatch, groupAspect, resolveDrinkVisual, type DrinkAspect } from "@/lib/drink-visuals";
+import { choiceSwatch, drinkTint, groupAspect, resolveDrinkVisual, type DrinkAspect } from "@/lib/drink-visuals";
 import { amountLabel, formatPence, plusPence, primaryName, secondaryName } from "@/lib/format";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
 import { ALLERGENS, type Addon, type Menu, type MenuItem } from "@/lib/types";
@@ -26,7 +28,17 @@ const EXTRAS = "extras";
 /** How far under the deck's top a group's top must be to count as the one in view: under the strip. */
 const UNDER_STRIP = 96;
 
+/** The card's cup travelling to the stage, and the live cup settling in under it, before the picture goes. */
+const FLY_FOR = 560;
+const SETTLE_FOR = 340;
+const FADE_FOR = 180;
+/** If the live cup has not drawn by now, the picture stops standing in for it. */
+const GIVE_UP_AFTER = 4000;
+
 type Step = { id: string; name: string; aspect: DrinkAspect | null; value: string };
+
+/** Where the cup was on the menu when its drink was chosen, and its picture if one had been drawn. */
+export type CupFrom = { rect: DOMRect; picture: HTMLCanvasElement | null };
 
 /** A moment from now: until then the strip keeps the cell it was given, while the deck scrolls to its group. */
 const fromNow = (ms: number) => Date.now() + ms;
@@ -40,6 +52,9 @@ const fromNow = (ms: number) => Date.now() + ms;
  * (the syrup, the ice from above with the lid off, the toppings as they drop
  * in) and is then seen whole again.
  *
+ * Opened from a card on the menu (`from`), the card's cup travels to the
+ * stage as the paper comes up, and the live cup takes over where it lands.
+ *
  * What it asks and answers is the item sheet's (`DishChooser`): one of each
  * "choose one" group, any of each "choose any" group, the shop's extras, how
  * many. Each choice says what it adds to the price and the allergens it
@@ -51,6 +66,8 @@ export function DrinkStudio({
   menu,
   dishAddons,
   canAdd = true,
+  from = null,
+  onLanded,
   onAdd,
   onClose,
 }: {
@@ -60,6 +77,10 @@ export function DrinkStudio({
   dishAddons: Addon[];
   /** False for a drink sold out, or a shop not taking orders now: it can be looked at, not added. */
   canAdd?: boolean;
+  /** The cup on the menu this was opened from: it travels to the stage. */
+  from?: CupFrom | null;
+  /** The travelling cup has reached the stage. */
+  onLanded?: () => void;
   onAdd: (choice: { options: string[]; addons: string[]; qty: number }) => void;
   onClose: () => void;
 }) {
@@ -73,6 +94,14 @@ export function DrinkStudio({
   const home = useRef(0);
   const quietUntil = useRef(0);
   const sent = useRef(false);
+  const traveller = useRef<HTMLDivElement>(null);
+  const travelling = useRef<HTMLCanvasElement>(null);
+  const start = useRef({ from, onLanded });
+  // The card's cup on its way ("flying"), standing in for the live cup ("landed"), going ("leaving"), or not there.
+  const [flight, setFlight] = useState<"flying" | "landed" | "leaving" | "none">(() => (from && !prefersStill() ? "flying" : "none"));
+  const [flew] = useState(flight === "flying");
+  const [liveNow, setLiveNow] = useState(false);
+  const pictured = Boolean(from?.picture);
   const [options, setOptions] = useState<string[]>(() => firstChoices(item));
   // The ones the shop ticks to begin with. A required one is not the customer's to tick.
   const [addons, setAddons] = useState<string[]>(() => dishAddons.filter((addon) => addon.auto && !addon.required).map((addon) => addon.id));
@@ -113,11 +142,57 @@ export function DrinkStudio({
     const el = dialog.current;
     if (el && !el.open) el.showModal();
     const frame = window.requestAnimationFrame(() => setOpened(true));
+
+    // The card's cup travels to where the live cup will stand. The paper is still moving, so that place is
+    // worked out from the layout, which does not move, and not from where things are on the screen.
+    const mover = traveller.current;
+    const host = paper.current?.querySelector<HTMLElement>(".studio__cup");
+    const source = start.current.from;
+    let run: Animation | null = null;
+    if (mover && host && source) {
+      const stage = host.offsetParent as HTMLElement | null;
+      const box = { width: host.offsetWidth, height: host.offsetHeight };
+      const flat = Math.min(box.height, box.width / PICTURE_ASPECT);
+      const over = source.picture ? pictureOver(box, mover.dataset.size as "small" | "regular" | "large") : { x: (box.width - flat * PICTURE_ASPECT) / 2, y: (box.height - flat) / 2, width: flat * PICTURE_ASPECT, height: flat };
+      const left = host.offsetLeft + (stage?.offsetLeft ?? 0) + over.x;
+      const top = host.offsetTop + (stage?.offsetTop ?? 0) + over.y;
+      Object.assign(mover.style, { left: `${left}px`, top: `${top}px`, width: `${over.width}px`, height: `${over.height}px` });
+      const copy = travelling.current;
+      if (source.picture && copy) {
+        copy.width = source.picture.width;
+        copy.height = source.picture.height;
+        copy.getContext("2d")?.drawImage(source.picture, 0, 0);
+      }
+      const dx = source.rect.left + source.rect.width / 2 - (left + over.width / 2);
+      const dy = source.rect.top + source.rect.height / 2 - (top + over.height / 2);
+      run = mover.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${source.rect.width / over.width})` }, { transform: "none" }], { duration: FLY_FOR, easing: "cubic-bezier(0.45, 0, 0.1, 1)", fill: "backwards" });
+      run.finished
+        .then(() => {
+          // A flat cup has the stage's own flat cup under it already: it goes at once.
+          setFlight((now) => (now === "flying" ? (source.picture ? "landed" : "none") : now));
+          start.current.onLanded?.();
+        })
+        .catch(() => undefined);
+    }
     return () => {
       window.cancelAnimationFrame(frame);
       window.clearTimeout(home.current);
+      run?.cancel();
     };
   }, []);
+
+  // Landed, the picture waits for the live cup to be drawn under it, lets it settle, and goes.
+  useEffect(() => {
+    if (flight !== "landed") return;
+    const timer = window.setTimeout(() => setFlight(liveNow ? "leaving" : "none"), liveNow ? SETTLE_FOR : GIVE_UP_AFTER);
+    return () => window.clearTimeout(timer);
+  }, [flight, liveNow]);
+
+  useEffect(() => {
+    if (flight !== "leaving") return;
+    const timer = window.setTimeout(() => setFlight("none"), FADE_FOR);
+    return () => window.clearTimeout(timer);
+  }, [flight]);
 
   // Which group is in view: the last whose top has passed under the strip, or the last of all at the foot of the deck.
   useEffect(() => {
@@ -170,6 +245,8 @@ export function DrinkStudio({
     if (!el || !el.open || el.dataset.closing) return;
     if (prefersStill()) return el.close();
     el.dataset.closing = "true";
+    // A cup still on its way, or standing in, goes: what leaves with the paper is the stage's own.
+    setFlight("none");
     let timer = 0;
     const done = () => {
       window.clearTimeout(timer);
@@ -203,6 +280,8 @@ export function DrinkStudio({
     const group = groups.find((entry) => entry.id === groupId);
     if (!group) return;
     touched(groupId);
+    // A cup changed while its picture still stands in for it: the picture goes, so the change is seen.
+    if (flight !== "none") setFlight("none");
     const others = options.filter((id) => !group.choices.some((choice) => choice.id === id));
     if (one) return setOptions([...others, choiceId]);
     setOptions(options.includes(choiceId) ? options.filter((id) => id !== choiceId) : [...options, choiceId]);
@@ -230,7 +309,13 @@ export function DrinkStudio({
       }}
       data-testid="dish-chooser"
       data-studio
+      style={{ "--drink": drinkTint(look) } as React.CSSProperties}
     >
+      {flight !== "none" ? (
+        <div ref={traveller} className="studio__traveller" data-size={look.size} data-leaving={flight === "leaving" || undefined} aria-hidden>
+          {pictured ? <canvas ref={travelling} className="block size-full" /> : <CupStill look={look} className="block size-full" />}
+        </div>
+      ) : null}
       <form
         ref={paper}
         method="dialog"
@@ -262,7 +347,16 @@ export function DrinkStudio({
               {second ? <p className="studio__second font-zh text-ink-soft">{second}</p> : null}
             </div>
           </header>
-          <CupLive className="studio__cup" look={look} view={near ? VIEW_OF[near] : "whole"} sealed={near !== "ice" && near !== "toppings"} label={name} />
+          <CupLive
+            className={`studio__cup ${flight === "flying" ? "studio__cup--held" : ""}`}
+            look={look}
+            view={near ? VIEW_OF[near] : "whole"}
+            sealed={near !== "ice" && near !== "toppings"}
+            turnIn={!flew}
+            standIn={!pictured || flight === "none"}
+            onLive={() => setLiveNow(true)}
+            label={name}
+          />
         </div>
 
         <div ref={deck} className="studio__deck">

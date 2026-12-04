@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { choiceSwatch, drinkVisualKey, groupAspect, isDrinkBuilderItem, resolveDrinkVisual, type DrinkVisualConfig } from "./drink-visuals";
+import { choiceSwatch, drinkTint, drinkVisualKey, groupAspect, isDrinkBuilderItem, mixHex, resolveDrinkVisual, type DrinkVisualConfig } from "./drink-visuals";
 import type { MenuItem, OptionGroup } from "./types";
 
 function drink(partial: Partial<MenuItem> & Pick<MenuItem, "nameEn">, options?: OptionGroup[]): MenuItem {
@@ -223,6 +223,21 @@ describe("what a group of choices is about (DAN-120)", () => {
     const own = resolveDrinkVisual(pearly, []).toppings.find((entry) => entry.kind === "pearl");
     expect(own).toBeDefined();
     expect(choiceSwatch(pearly, group("toppings").choices[0])).toBe(own!.color);
+  });
+});
+
+describe("the colour that stands for a drink (DAN-120)", () => {
+  it("is the drink's own", () => {
+    const look = resolveDrinkVisual(drink({ nameEn: "Taro Milk Tea", nameZh: "香芋奶茶" }, pearlPartyOptions), []);
+    expect(look.liquid.streaks).toBeUndefined();
+    expect(drinkTint(look)).toBe(look.liquid.top);
+  });
+
+  it("takes some of the streaks' colour for a pale drink with streaks down it", () => {
+    const look = resolveDrinkVisual(drink({ nameEn: "Brown Sugar Pearl Milk", nameZh: "黑糖珍珠鮮奶" }, pearlPartyOptions), []);
+    expect(look.liquid.streaks).toBeDefined();
+    expect(drinkTint(look)).toBe(mixHex(look.liquid.top, look.liquid.streaks!, 0.4));
+    expect(drinkTint(look)).not.toBe(look.liquid.top);
   });
 });
 

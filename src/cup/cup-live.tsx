@@ -17,21 +17,43 @@ const never = () => () => undefined;
  * a browser cannot draw in 3D at all, the flat cup stands in.
  *
  * `view` is where it is looked at from; `sealed` whether the lid and straw
- * are on. Both move there when they change.
+ * are on. Both move there when they change. A cup that has travelled here
+ * from elsewhere on the page (`turnIn` false, `standIn` false) neither turns
+ * into view nor shows the flat cup while it waits: its picture is already
+ * in its place, and `onLive` says when the live cup has taken over.
  */
-export function CupLive({ look, view = "whole", sealed = true, label, className = "" }: { look: DrinkVisualState; view?: ViewName | View; sealed?: boolean; label: string; className?: string }) {
+export function CupLive({
+  look,
+  view = "whole",
+  sealed = true,
+  turnIn = true,
+  standIn = true,
+  onLive,
+  label,
+  className = "",
+}: {
+  look: DrinkVisualState;
+  view?: ViewName | View;
+  sealed?: boolean;
+  turnIn?: boolean;
+  standIn?: boolean;
+  onLive?: () => void;
+  label: string;
+  className?: string;
+}) {
   const accent = useAccent();
   const still = useReducedMotion();
   const webgl = useSyncExternalStore(never, canUseWebGL, () => false);
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<CupStage | null>(null);
-  const latest = useRef({ look, view, sealed, accent });
+  const latest = useRef({ look, view, sealed, accent, onLive });
+  const firstTurn = useRef(turnIn);
   const [live, setLive] = useState(false);
   const key = drinkVisualKey(look);
   const ready = Boolean(accent);
 
   useEffect(() => {
-    latest.current = { look, view, sealed, accent };
+    latest.current = { look, view, sealed, accent, onLive };
   });
 
   useEffect(() => {
@@ -47,7 +69,15 @@ export function CupLive({ look, view = "whole", sealed = true, label, className 
     import("./stage")
       .then(({ CupStage }) => {
         if (!alive) return;
-        made = new CupStage(canvas, { still, onDrawn: () => alive && setLive(true) });
+        made = new CupStage(canvas, {
+          still,
+          turnIn: firstTurn.current,
+          onDrawn: () => {
+            if (!alive) return;
+            setLive(true);
+            latest.current.onLive?.();
+          },
+        });
         stage.current = made;
         el.append(canvas);
         const size = () => {
@@ -87,7 +117,7 @@ export function CupLive({ look, view = "whole", sealed = true, label, className 
 
   return (
     <div ref={host} className={`cup-live ${className}`} data-testid="cup-live" data-cup={live ? "live" : webgl ? "loading" : "still"} data-size={look.size} data-style={look.style} role="img" aria-label={label}>
-      <CupStill look={look} className="cup-live__still" />
+      {standIn ? <CupStill look={look} className="cup-live__still" /> : null}
     </div>
   );
 }

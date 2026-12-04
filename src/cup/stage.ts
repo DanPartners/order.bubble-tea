@@ -36,9 +36,11 @@ export class CupStage {
   private aspect = 1;
   private drag: { id: number; x: number; y: number } | null = null;
 
-  constructor(canvas: HTMLCanvasElement, options: { still: boolean; onDrawn?: () => void }) {
+  constructor(canvas: HTMLCanvasElement, options: { still: boolean; turnIn?: boolean; onDrawn?: () => void }) {
     this.canvas = canvas;
     this.still = options.still;
+    // A cup that has travelled here is already in its place: it does not turn into view as well.
+    this.entered = options.turnIn === false;
     this.onDrawn = options.onDrawn;
     this.renderer = makeRenderer(canvas);
     const made = makeScene(this.renderer);

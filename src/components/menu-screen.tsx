@@ -3,9 +3,10 @@
 import { Info } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
-import { add, countOf, extrasFor, MAX_QTY, plain } from "@/lib/basket";
+import { CupPicture } from "@/cup/cup-picture";
+import { add, countOf, extrasFor, firstChoices, MAX_QTY, plain } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
-import { isDrinkBuilderItem } from "@/lib/drink-visuals";
+import { drinkTint, isDrinkBuilderItem, resolveDrinkVisual } from "@/lib/drink-visuals";
 import { formatPence, primaryName, secondaryName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { useLocal, writeLocal } from "@/lib/storage";
@@ -16,7 +17,7 @@ import { useTable } from "@/lib/table";
 import type { Addon, Category, Menu, MenuItem, Shop } from "@/lib/types";
 import { BillSheet, useBillOpen } from "./bill-sheet";
 import { DishChooser } from "./dish-chooser";
-import { DrinkStudio } from "./drink-studio";
+import { DrinkStudio, type CupFrom } from "./drink-studio";
 import { Figure } from "./rolling";
 import { ShopFrame } from "./shop-frame";
 import { PlusIcon } from "./ui";
@@ -42,12 +43,31 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
   const offer = offerFor(shop.ordering, table);
   const canOrder = offer.open && offer.reason !== "table_off";
   const categories = useMemo(() => [...menu.categories].sort((a, b) => a.sort - b.sort).filter((category) => menu.items.some((item) => item.categoryId === category.id)), [menu.categories, menu.items]);
-  const [choosing, setChoosing] = useState<MenuItem | null>(null);
+  const [choosing, setChoosing] = useState<{ item: MenuItem; from: CupFrom | null } | null>(null);
+  // The drink whose cup has left its card for the studio (DAN-120): the card waits without it until it lands.
+  const [flying, setFlying] = useState<number | null>(null);
   // The checkout is under way, on the bill: the "your order" strip waits for it, at any width.
   const checkingOut = useBillOpen();
   // While the bill is up on a phone, the menu under it is out of reach.
   const billUp = checkingOut && !wide;
-  const Chooser = choosing && isDrinkBuilderItem(choosing) ? DrinkStudio : DishChooser;
+  const choose = (item: MenuItem, from: CupFrom | null) => {
+    setChoosing({ item, from });
+    setFlying(from && !prefersStill() ? item.number : null);
+  };
+  const chosen = choosing
+    ? {
+        item: choosing.item,
+        menu,
+        dishAddons: extrasFor(choosing.item, menu.addons),
+        canAdd: canOrder && !choosing.item.soldOut,
+        onClose: () => {
+          setChoosing(null);
+          setFlying(null);
+        },
+        onAdd: (choice: { options: string[]; addons: string[]; qty: number }) =>
+          writeLocal({ basket: add(basket, { number: choosing.item.number, options: choice.options, addons: choice.addons }, choice.qty) }),
+      }
+    : null;
 
   // A shop that has just joined has no menu yet.
   if (menu.items.length === 0) {
@@ -80,7 +100,8 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
                 menu={menu}
                 items={menu.items.filter((item) => item.categoryId === category.id).sort((a, b) => a.number - b.number)}
                 canOrder={canOrder}
-                onChoose={setChoosing}
+                flying={flying}
+                onChoose={choose}
               />
             ))}
           </div>
@@ -89,17 +110,8 @@ function MenuList({ shop, menu, startOpen }: { shop: Shop; menu: Menu; startOpen
         <BillSheet shop={shop} menu={menu} wide={wide} startOpen={startOpen} />
       </div>
 
-      {choosing ? (
-        // A drink is built in the studio, its cup in view throughout (DAN-120); anything else has the item sheet.
-        <Chooser
-          item={choosing}
-          menu={menu}
-          dishAddons={extrasFor(choosing, menu.addons)}
-          canAdd={canOrder && !choosing.soldOut}
-          onClose={() => setChoosing(null)}
-          onAdd={(choice) => writeLocal({ basket: add(basket, { number: choosing.number, options: choice.options, addons: choice.addons }, choice.qty) })}
-        />
-      ) : null}
+      {/* A drink is built in the studio, its cup in view throughout (DAN-120); anything else has the item sheet. */}
+      {choosing && chosen ? isDrinkBuilderItem(choosing.item) ? <DrinkStudio {...chosen} from={choosing.from} onLanded={() => setFlying(null)} /> : <DishChooser {...chosen} /> : null}
     </div>
   );
 }
@@ -250,24 +262,29 @@ function CategoryTabs({ categories }: { categories: Category[] }) {
 /**
  * One category: its name, then its items. Where any item in it has a photo
  * the items are cards with pictures; where none has, they are rows that say
- * more, so a shop with no photos reads as well as one with them.
+ * more, so a shop with no photos reads as well as one with them. A drink
+ * the site can draw has its cup for a picture (DAN-120), photo or none.
  */
 function MenuSection({
   category,
   menu,
   items,
   canOrder,
+  flying,
   onChoose,
 }: {
   category: Category;
   menu: Menu;
   items: MenuItem[];
   canOrder: boolean;
-  onChoose: (item: MenuItem) => void;
+  flying: number | null;
+  onChoose: (item: MenuItem, from: CupFrom | null) => void;
 }) {
   const { t, locale } = useI18n();
   const { basket } = useLocal();
-  const pictured = items.some((item) => photoUrl(item.photo, "thumb"));
+  // Cups stand four across beside the bill on a wide screen: at three they would be taller than the screen shows well.
+  const cups = items.some((item) => isDrinkBuilderItem(item));
+  const pictured = cups || items.some((item) => photoUrl(item.photo, "thumb"));
   return (
     <section id={`category-${category.id}`} data-category={category.id} className="menu-section" aria-labelledby={`category-title-${category.id}`}>
       <div className="mb-3 flex items-baseline justify-between gap-3">
@@ -278,17 +295,18 @@ function MenuSection({
         </h3>
         <span className="shrink-0 type-hint text-ink-soft">{t("categoryCount").replace("{n}", String(items.length))}</span>
       </div>
-      <ul className={pictured ? "grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4" : "grid gap-3 sm:grid-cols-2"}>
+      <ul className={pictured ? `grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 ${cups ? "xl:grid-cols-4" : ""}` : "grid gap-3 sm:grid-cols-2"}>
         {items.map((item, index) => (
           <Dish
             key={item.id}
             index={index}
             item={item}
-            layout={pictured ? "card" : "row"}
+            layout={isDrinkBuilderItem(item) ? "cup" : pictured ? "card" : "row"}
             qty={countOf(basket, item.number)}
             canOrder={canOrder}
             dishAddons={extrasFor(item, menu.addons)}
-            onChoose={() => onChoose(item)}
+            away={flying === item.number}
+            onChoose={(from) => onChoose(item, from)}
           />
         ))}
       </ul>
@@ -304,6 +322,10 @@ function MenuSection({
  * one, carries a small "Allergens" mark. The plus adds a plain item, one a
  * tap; an item with choices opens its sheet. How many are on the bill is
  * said on the card, and taken off on the bill.
+ *
+ * A drink the site can draw (DAN-120) has its cup for a picture, as it comes
+ * before anything is chosen, standing on the drink's own colour. Tapped, the
+ * cup leaves the card for the studio (`away`) and is built there.
  */
 function Dish({
   index,
@@ -312,20 +334,24 @@ function Dish({
   qty,
   canOrder,
   dishAddons,
+  away = false,
   onChoose,
 }: {
   index: number;
   item: MenuItem;
-  layout: "card" | "row";
+  layout: "cup" | "card" | "row";
   qty: number;
   canOrder: boolean;
   dishAddons: Addon[];
-  onChoose: () => void;
+  away?: boolean;
+  onChoose: (from: CupFrom | null) => void;
 }) {
   const { t, locale } = useI18n();
   const constraintGroups = useConstraintGroups();
   const { basket } = useLocal();
   const [failed, setFailed] = useState(false);
+  const cup = useRef<HTMLSpanElement>(null);
+  const look = useMemo(() => (layout === "cup" ? resolveDrinkVisual(item, firstChoices(item)) : null), [layout, item]);
   const groups = item.options ?? [];
   // An item with options, or an extra of its own or its category's the customer may tick: it is chosen before it is added.
   const asks = groups.length > 0 || dishAddons.some((addon) => !addon.required);
@@ -338,6 +364,12 @@ function Dish({
   const listsAllergens = item.allergens.length > 0 || groups.some((group) => group.choices.some((choice) => choice.allergens.length > 0));
   // The bill prints what was added (DAN-114): nothing flies to it.
   const addOne = () => writeLocal({ basket: add(basket, plain(item.number), 1) });
+  // Where the card's cup is and its picture, if drawn: it travels from here. A sold-out cup is grey, and stays.
+  const choose = () => {
+    const box = item.soldOut ? null : cup.current;
+    const shown = box?.querySelector<HTMLElement>(".cup-picture");
+    onChoose(box ? { rect: box.getBoundingClientRect(), picture: shown?.dataset.drawn === "true" ? shown.querySelector("canvas") : null } : null);
+  };
 
   const soldOut = item.soldOut ? <span className="rounded-full bg-card px-2.5 py-0.5 type-tag whitespace-nowrap text-ink">{t("soldOut")}</span> : null;
   const plus =
@@ -347,7 +379,7 @@ function Dish({
         aria-label={`${t(asks ? "choose" : "add")}: ${label}`}
         disabled={!asks && qty >= MAX_QTY}
         className="press grid size-control cursor-pointer place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-40"
-        onClick={asks ? onChoose : addOne}
+        onClick={asks ? choose : addOne}
         data-testid={asks ? `choose-${item.number}` : undefined}
       >
         <PlusIcon className="size-5" />
@@ -379,7 +411,7 @@ function Dish({
     return (
       <li className="rise" style={{ "--i": index } as React.CSSProperties} data-testid={`dish-${item.number}`}>
         <article className="lift relative flex h-full gap-3 rounded-card border border-rule bg-card p-4">
-          <button type="button" className="absolute inset-0 z-0 cursor-pointer rounded-card" aria-label={label} aria-haspopup="dialog" onClick={onChoose} />
+          <button type="button" className="absolute inset-0 z-0 cursor-pointer rounded-card" aria-label={label} aria-haspopup="dialog" onClick={choose} />
           <span className={`pointer-events-none relative w-8 shrink-0 font-display text-lg tabular-nums ${item.soldOut ? "text-ink-soft" : "text-accent-ink"}`}>{item.number}</span>
           <div className="pointer-events-none relative min-w-0 flex-1">
             <p className="type-sub leading-snug">{name}</p>
@@ -398,10 +430,41 @@ function Dish({
     );
   }
 
+  const second = secondaryName(item.nameEn, item.nameZh, locale);
+
+  if (look) {
+    return (
+      <li className="rise" style={{ "--i": index } as React.CSSProperties} data-testid={`dish-${item.number}`}>
+        <article className="lift cup-card" style={{ "--drink": drinkTint(look) } as React.CSSProperties} data-sold-out={item.soldOut || undefined}>
+          <button type="button" className="absolute inset-0 z-0 cursor-pointer rounded-card" aria-label={label} aria-haspopup="dialog" onClick={choose} />
+          <div className="cup-card__stage">
+            <span ref={cup} className="cup-card__cup" data-away={away || undefined} data-testid={`cup-${item.number}`}>
+              <CupPicture look={look} size="card" />
+            </span>
+            <span className="absolute top-2 left-2 rounded-full bg-card px-2 py-0.5 font-display text-xs text-accent-ink">{item.number}</span>
+            {soldOut || inOrder ? <span className="absolute top-2 right-2">{soldOut ?? inOrder}</span> : null}
+          </div>
+          <div className="pointer-events-none relative flex flex-1 flex-col px-3 pb-3">
+            <p className="font-display text-[1.02rem] leading-tight">{name}</p>
+            {second ? <p className="mt-0.5 font-zh text-sm text-ink-soft">{second}</p> : null}
+            {carries}
+            <div className="mt-auto flex items-end justify-between gap-2 pt-3">
+              <span className="min-w-0">
+                {mark}
+                <span className={`mt-0.5 block font-display text-[1.05rem] whitespace-nowrap ${item.soldOut ? "text-ink-soft" : ""}`}>{price}</span>
+              </span>
+              <span className="pointer-events-auto relative z-10">{plus}</span>
+            </div>
+          </div>
+        </article>
+      </li>
+    );
+  }
+
   return (
     <li className="rise" style={{ "--i": index } as React.CSSProperties} data-testid={`dish-${item.number}`}>
       <article className="lift relative flex h-full flex-col overflow-hidden rounded-card border border-rule bg-card">
-        <button type="button" className="absolute inset-0 z-0 cursor-pointer rounded-card" aria-label={label} aria-haspopup="dialog" onClick={onChoose} />
+        <button type="button" className="absolute inset-0 z-0 cursor-pointer rounded-card" aria-label={label} aria-haspopup="dialog" onClick={choose} />
         <div className="pointer-events-none relative aspect-[4/3] overflow-hidden bg-accent-tint">
           {photo ? (
             // eslint-disable-next-line @next/next/no-img-element -- sized by the cloud already
@@ -415,7 +478,7 @@ function Dish({
         </div>
         <div className="pointer-events-none relative flex flex-1 flex-col p-3">
           <p className="font-display text-[1.02rem] leading-tight">{name}</p>
-          {secondaryName(item.nameEn, item.nameZh, locale) ? <p className="mt-0.5 font-zh text-sm text-ink-soft">{secondaryName(item.nameEn, item.nameZh, locale)}</p> : null}
+          {second ? <p className="mt-0.5 font-zh text-sm text-ink-soft">{second}</p> : null}
           {carries}
           <div className="mt-auto flex items-end justify-between gap-2 pt-3">
             <span className="min-w-0">
