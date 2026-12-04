@@ -92,9 +92,9 @@ export async function call<T>(
 
 const THEME = "preset typeface custom { paper ink accent chrome }";
 const APPLIED = "id nameEn nameZh kind value amountPence";
-/** What the site asks of an order: with what was chosen for each dish, and the add-ons on the bill. */
+/** What the site asks of an order: with what was chosen for each dish (by id too, so a drink's cup can be drawn as built, DAN-120), and the add-ons on the bill. */
 const ORDER =
-  `number status createdAt customerName notes fulfilment table address deliveryFeePence deliveryBy totalPence clientSecret payBy payment { method status } bankTransfer { accountName sortCode accountNumber reference amountPence } lines { number nameEn nameZh qty unitPricePence totalPence options { nameEn nameZh pricePence } addons { ${APPLIED} } } courier { status trackingUrl dropoffEta } refund addons { ${APPLIED} }`;
+  `number status createdAt customerName notes fulfilment table address deliveryFeePence deliveryBy totalPence clientSecret payBy payment { method status } bankTransfer { accountName sortCode accountNumber reference amountPence } lines { number nameEn nameZh qty unitPricePence totalPence options { choiceId nameEn nameZh pricePence } addons { ${APPLIED} } } courier { status trackingUrl dropoffEta } refund addons { ${APPLIED} }`;
 
 /**
  * Whether the cloud knows what DAN-63 and DAN-66 added: payment per way of

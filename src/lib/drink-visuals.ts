@@ -1,4 +1,4 @@
-import type { MenuItem, OptionChoice, OptionGroup } from "./types";
+import type { MenuItem, OptionChoice, OptionGroup, PublicOrder } from "./types";
 
 /**
  * How a drink looks in its cup (DAN-120): what the cup draws, worked out from
@@ -430,6 +430,33 @@ export function lineLook(items: MenuItem[], line: { number: number; options?: { 
   if (!item || !isDrinkBuilderItem(item, config)) return null;
   const chosen = (line.options ?? []).flatMap((option) => (option.choiceId ? [option.choiceId] : []));
   return resolveDrinkVisual(item, chosen, config);
+}
+
+/** The drinks of an order that the site can draw, each with its cup as built. */
+export function orderDrinks<Line extends { number: number; options?: { choiceId?: string }[] }>(items: MenuItem[], lines: Line[], config: DrinkVisualConfig = DEFAULT_DRINK_VISUAL_CONFIG): { line: Line; look: DrinkVisualState }[] {
+  return lines.flatMap((line) => {
+    const look = lineLook(items, line, config);
+    return look ? [{ line, look }] : [];
+  });
+}
+
+/** How far along a drink is: its cup still empty, the drink made with the lid off, or sealed. */
+export type CupProgress = "empty" | "made" | "sealed";
+
+/**
+ * How far along the drinks of an order are, by where the order has got to.
+ * Null for an order that came to nothing: no cup is shown for it.
+ */
+export function cupProgress(status: PublicOrder["status"]): CupProgress | null {
+  if (status === "awaiting_payment" || status === "new") return "empty";
+  if (status === "preparing") return "made";
+  if (status === "ready" || status === "completed") return "sealed";
+  return null;
+}
+
+/** A drink's cup this far along: until it is made there is nothing in it. */
+export function lookSoFar(look: DrinkVisualState, progress: CupProgress): DrinkVisualState {
+  return progress === "empty" ? { ...look, fill: 0, ice: 0, sugar: 0, foam: 0, toppings: [] } : look;
 }
 
 /** What part of the cup a group of choices is about. */

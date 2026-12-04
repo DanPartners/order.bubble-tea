@@ -1204,6 +1204,99 @@ dialog.studio[data-closing] .studio__paper {
 }
 
 /*
+ * The order's drinks on its own page (DAN-120): the one looked at, live, in
+ * light on its own colour, at the head of the order's card; the others small
+ * beside its name. The colour moves over when another is brought forward.
+ */
+@property --cups-tint {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #d9c9b0;
+}
+.order-cups {
+  --cups-tint: var(--drink);
+  position: relative;
+  display: flex;
+  height: clamp(15rem, 40dvh, 21rem);
+  flex-direction: column;
+  /* To the card's own edges, over its padding. */
+  margin: -1.25rem -1.25rem 1.25rem;
+  overflow: clip;
+  border-radius: calc(var(--radius-sheet) - 1px) calc(var(--radius-sheet) - 1px) 0 0;
+  background:
+    radial-gradient(60% 50% at 50% 58%, var(--dan-paper-raised) 0%, color-mix(in oklab, var(--dan-paper-raised) 55%, transparent) 55%, transparent 100%),
+    linear-gradient(180deg, color-mix(in oklab, var(--cups-tint) 32%, var(--dan-paper-raised)), color-mix(in oklab, var(--cups-tint) 8%, var(--dan-paper-raised)));
+  transition: --cups-tint 0.4s var(--ease-open);
+}
+.order-cups__cup {
+  min-height: 0;
+  flex: 1;
+  margin-top: 0.5rem;
+  /* The canvas has no edge: a tall straw and the shadow under the cup thin out at its ends. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent);
+}
+.order-cups__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0 1rem 0.75rem;
+}
+.order-cups__name {
+  min-width: 0;
+  flex: 1;
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  line-height: 1.2;
+}
+.order-cups__row {
+  display: flex;
+  max-width: 62%;
+  flex-shrink: 0;
+  gap: 0.375rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.order-cups__pick {
+  position: relative;
+  width: 2.75rem;
+  height: 3.4rem;
+  flex-shrink: 0;
+  cursor: pointer;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: 0.75rem;
+  background: color-mix(in oklab, var(--drink) 30%, var(--dan-paper-raised));
+  opacity: 0.72;
+  transition:
+    opacity 0.2s var(--ease-arrive),
+    border-color 0.2s var(--ease-arrive);
+}
+.order-cups__pick[aria-pressed="true"] {
+  border-color: var(--dan-accent);
+  opacity: 1;
+}
+.order-cups__pick .cup-picture {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  height: 100%;
+  translate: -50% 0;
+}
+.order-cups__count {
+  position: absolute;
+  top: 0.125rem;
+  right: 0.125rem;
+  border-radius: 999px;
+  background: var(--dan-paper-raised);
+  padding: 0 0.25rem;
+  font-family: var(--font-display);
+  font-size: 0.62rem;
+  line-height: 1.5;
+}
+
+/*
  * The card's cup on its way to the studio's stage. It is outside the paper,
  * which is moving, and is placed where the live cup will stand.
  */

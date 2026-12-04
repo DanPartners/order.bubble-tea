@@ -157,6 +157,8 @@ test.describe("the demo shops", () => {
     await expect(page.getByTestId("order-number")).toHaveText(/^#\d+$/);
     const number = await page.getByTestId("order-number").textContent();
     await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid");
+    // No drink the site draws is on this order: its page has no cups (DAN-120).
+    await expect(page.getByTestId("order-cups")).toHaveCount(0);
     await expect(page.getByTestId("demo-note")).toContainText("moves on by itself");
     // Seen from the shop's side: the demo's board on its dashboard, as its visitor, in a new tab (DAN-111).
     const dashboard = page.getByTestId("demo-dashboard");
@@ -303,7 +305,18 @@ test.describe("the demo shops", () => {
     await expect(status).toBeVisible({ timeout: 10_000 });
     await expect(page).toHaveURL(/\/pearl-party\/order\/[0-9a-f]{32}$/);
     await expect(page.getByTestId("order-status")).toHaveAttribute("data-payment", "paid");
+    // The order's drinks are at the head of its page (DAN-120): the first one's cup, live, as it was built, and the other beside it.
+    const cups = page.getByTestId("order-cups");
+    await expect(cups).toHaveAttribute("data-progress", /^(empty|made)$/);
+    await expect(cups.getByTestId("cup-live")).toHaveAttribute("data-size", "large");
+    await expect(cups.getByRole("img", { name: "Taro Milk Tea" })).toBeVisible();
+    await expect(cups.getByTestId("order-cup-pick")).toHaveCount(2);
     await expect(status).toHaveAttribute("data-status", "preparing", { timeout: 25_000 });
+    // Being made, the drink is in the cup; a tap on the other drink brings its cup forward.
+    await expect(cups).toHaveAttribute("data-progress", "made");
+    await cups.getByTestId("order-cup-pick").nth(1).click();
+    await expect(cups.getByTestId("cup-live")).toHaveAttribute("data-size", "regular");
+    await expect(cups.getByRole("img", { name: "Cheese Foam Jasmine" })).toBeVisible();
 
     // Takoyaki Party, in the same browser, knows nothing of Pearl Party's order.
     await page.goto("/demo");

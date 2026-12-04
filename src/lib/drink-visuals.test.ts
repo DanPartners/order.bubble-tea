@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { choiceSwatch, drinkTint, drinkVisualKey, groupAspect, isDrinkBuilderItem, lineLook, mixHex, resolveDrinkVisual, type DrinkVisualConfig } from "./drink-visuals";
+import { choiceSwatch, cupProgress, drinkTint, drinkVisualKey, groupAspect, isDrinkBuilderItem, lineLook, lookSoFar, mixHex, orderDrinks, resolveDrinkVisual, type DrinkVisualConfig } from "./drink-visuals";
 import type { MenuItem, OptionGroup } from "./types";
 
 function drink(partial: Partial<MenuItem> & Pick<MenuItem, "nameEn">, options?: OptionGroup[]): MenuItem {
@@ -259,6 +259,43 @@ describe("the cup of a line of an order (DAN-120)", () => {
   it("is nothing for an item that is no drink, or has left the menu", () => {
     expect(lineLook([cake, taro], { number: 20 })).toBeNull();
     expect(lineLook([cake, taro], { number: 99 })).toBeNull();
+  });
+});
+
+describe("the drinks of an order, and how far along they are (DAN-120)", () => {
+  const taro = drink({ nameEn: "Taro Milk Tea", nameZh: "香芋奶茶", number: 3 }, pearlPartyOptions);
+  const cake = drink({ nameEn: "Egg Tart", number: 20 });
+
+  it("are the lines that are drinks, in the order's own order, each with its cup as built", () => {
+    const lines = [
+      { number: 20, qty: 1 },
+      { number: 3, qty: 2, options: [{ choiceId: "large" }] },
+      { number: 3, qty: 1 },
+    ];
+    const drinks = orderDrinks([cake, taro], lines);
+    expect(drinks.map((entry) => entry.line)).toEqual([lines[1], lines[2]]);
+    expect(drinks.map((entry) => entry.look.size)).toEqual(["large", "regular"]);
+  });
+
+  it("stand empty until the order is being made, are made with the lid off, and are sealed once it is ready", () => {
+    expect(cupProgress("awaiting_payment")).toBe("empty");
+    expect(cupProgress("new")).toBe("empty");
+    expect(cupProgress("preparing")).toBe("made");
+    expect(cupProgress("ready")).toBe("sealed");
+    expect(cupProgress("completed")).toBe("sealed");
+  });
+
+  it("are not shown for an order that came to nothing", () => {
+    for (const status of ["expired", "rejected", "cancelled"] as const) expect(cupProgress(status)).toBeNull();
+  });
+
+  it("have nothing in the cup while it is empty, and everything in it after", () => {
+    const look = resolveDrinkVisual(taro, ["large", "sugar-100"]);
+    const empty = lookSoFar(look, "empty");
+    expect(empty).toMatchObject({ fill: 0, ice: 0, sugar: 0, foam: 0, toppings: [], size: "large" });
+    expect(empty.liquid).toEqual(look.liquid);
+    expect(lookSoFar(look, "made")).toBe(look);
+    expect(lookSoFar(look, "sealed")).toBe(look);
   });
 });
 

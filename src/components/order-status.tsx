@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { isToken, loadOrder } from "@/lib/api";
 import { paidAtShop, toPayAtCounter } from "@/lib/bill";
+import { cupProgress, orderDrinks } from "@/lib/drink-visuals";
 import { followOrder } from "@/lib/follow";
 import { formatPence, formatTime } from "@/lib/format";
 import { errorKey, useI18n, type CopyKey } from "@/lib/i18n";
 import type { LiveStatus } from "@/lib/live";
 import { useSitePath } from "@/lib/use-site-path";
-import type { OrderWait, PublicOrder, Shop } from "@/lib/types";
+import type { Menu, OrderWait, PublicOrder, Shop } from "@/lib/types";
 import { dropHanded, forgetLatest, handedOrder, isOver, noteLatest, PLACED_KEY } from "@/lib/placed";
 import { ORDER_PAGE } from "@/lib/slip";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
@@ -18,6 +19,7 @@ import { Roll } from "@/stageshow/kit/motion/Roll";
 import { States } from "@/stageshow/kit/motion/States";
 import { Bill } from "./bill";
 import { DemoNote } from "./demo";
+import { OrderCups } from "./order-cups";
 import { BACK } from "./page-transition";
 import { PayStep } from "./pay";
 import { ShopFrame } from "./shop-frame";
@@ -62,7 +64,7 @@ const DELIVERY_LABELS: Partial<Record<CopyKey, CopyKey>> = {
 };
 
 export function OrderStatusScreen() {
-  return <ShopFrame>{(shop) => <OrderStatus shop={shop} />}</ShopFrame>;
+  return <ShopFrame>{(shop, menu) => <OrderStatus shop={shop} menu={menu} />}</ShopFrame>;
 }
 
 /** The page marks itself, so the bill lifting off it knows it is there (`liftSlip`). */
@@ -77,8 +79,11 @@ const HERE = { [ORDER_PAGE]: "" };
  * What comes and goes as the order moves on (the Ready banner, how to pay,
  * the wait, the demo's note) opens and closes its own space, so the page
  * never jumps; the words and the figures hand over in place.
+ *
+ * An order with drinks the site can draw has their cups at its head
+ * (DAN-120), as far along as the order is.
  */
-function OrderStatus({ shop }: { shop: Shop }) {
+function OrderStatus({ shop, menu }: { shop: Shop; menu: Menu }) {
   const { t, locale } = useI18n();
   const path = useSitePath();
   const params = useParams<{ token: string }>();
@@ -89,6 +94,9 @@ function OrderStatus({ shop }: { shop: Shop }) {
   const lastStatus = useRef<PublicOrder["status"] | null>(null);
   // Whether it was still to pay at the counter: the phone buzzes once the shop marks it Paid (DAN-118).
   const wasToPay = useRef<boolean | null>(null);
+
+  const lines = order?.lines;
+  const drinks = useMemo(() => orderDrinks(menu.items, lines ?? []), [menu.items, lines]);
 
   // The bill's copy of the order has been taken: a later visit starts from the shop's word alone.
   useEffect(() => dropHanded(), []);
@@ -182,6 +190,8 @@ function OrderStatus({ shop }: { shop: Shop }) {
   const waiting = order.status === "new" || order.status === "preparing";
   const bank = order.status === "awaiting_payment" ? order.bankTransfer : null;
   const refund = order.status === "cancelled" && order.payment.method === "card" && order.payment.status === "paid";
+  // The order's drinks, as far along as it is. An order that came to nothing shows none.
+  const progress = drinks.length > 0 ? cupProgress(order.status) : null;
   return (
     <div className="mx-auto max-w-read pb-10" data-testid="order-status" data-status={order.status} data-payment={order.payment.status} {...HERE}>
       {/* Ready: the banner drops in from above and the page moves down under it; collected, its space closes again. */}
@@ -236,6 +246,9 @@ function OrderStatus({ shop }: { shop: Shop }) {
       </Collapse>
 
       <section className="arrive rounded-sheet border border-rule bg-card p-5" aria-label={t("orderTitle")}>
+        <Collapse open={progress !== null} className="grid-cols-1">
+          {progress !== null ? <OrderCups drinks={drinks} progress={progress} /> : null}
+        </Collapse>
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <Kicker>{t("orderNumber")}</Kicker>
@@ -298,9 +311,9 @@ function OrderStatus({ shop }: { shop: Shop }) {
                 <WaitRing wait={{ ...order.wait, readyBy: order.wait.readyBy }} locale={locale} />
               ) : order.wait ? (
                 <QueuePanel ahead={order.wait.ahead} />
-              ) : (
+              ) : progress === null ? (
                 <StageArt status={order.status === "preparing" ? "preparing" : "new"} />
-              )}
+              ) : null}
             </div>
           ) : null}
         </Collapse>
