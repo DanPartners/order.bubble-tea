@@ -4,6 +4,7 @@ import { CupModel } from "./model";
 import type { DrinkVisualState } from "@/lib/drink-visuals";
 import { arrival, Moving, travel } from "./ease";
 import { aim, makeRenderer, makeScene, VIEWS, type View, type ViewName } from "./scene";
+import { dressed } from "./textures";
 
 /**
  * The cup, live, on a canvas (DAN-120). It draws only when something has
@@ -37,6 +38,8 @@ const HELD = { pitch: 0.46, zoom: 0.74, at: 0.3 };
 /** Tipped past this the cup is nearly over, and is seen from further back still: what falls out of it lies wider than what pours from it (DAN-127). */
 const NEARLY_OVER = 1.3;
 const EMPTIED = { pitch: 0.46, zoom: 0.64, at: 0.3 };
+/** How long the first drawing waits for the cup's textures, in thousandths of a second. The drink's photo or the flat cup is on show meanwhile. */
+const PATIENCE = 1500;
 
 export class CupStage {
   private readonly canvas: HTMLCanvasElement;
@@ -59,6 +62,8 @@ export class CupStage {
   private readonly tipped = new Moving(0);
 
   private frame = 0;
+  /** Whether the cup may be drawn yet: it is first drawn dressed, where it can be. */
+  private ready = false;
   private drawn = false;
   private entered = false;
   private gone = false;
@@ -86,6 +91,12 @@ export class CupStage {
     this.relight = made.light;
     this.unlight = made.dispose;
     this.scene.add(this.model.root);
+    // Dressed after all, having been drawn without: drawn again.
+    this.model.onDressed = () => this.ask();
+    void dressed(PATIENCE).then(() => {
+      this.ready = true;
+      this.ask();
+    });
 
     canvas.addEventListener("pointerdown", this.down);
     canvas.addEventListener("pointermove", this.move);
@@ -177,7 +188,7 @@ export class CupStage {
 
   /** Draws on the next frame, if nothing has asked already. */
   private ask(): void {
-    if (this.frame || this.gone) return;
+    if (this.frame || this.gone || !this.ready) return;
     this.frame = window.requestAnimationFrame(this.draw);
   }
 

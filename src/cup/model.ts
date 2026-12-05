@@ -18,14 +18,17 @@ import {
   Vector3,
   type CanvasTexture,
   type Material,
+  type MeshPhysicalMaterial,
+  type Texture,
 } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { DrinkVisualState, ToppingKind } from "@/lib/drink-visuals";
 import { CUP_SIZES, FLOOR, seeded, STRAW_ABOVE, type CupDims } from "./dims";
 import { arrival, Moving, opening, travel } from "./ease";
-import { cupFacts, drink, frothBubbles, glass, ice, inDrink, sliceFace, softDisc, thickness, waterBeads, type Stuff } from "./materials";
+import { cupFacts, drink, frothBubbles, glass, ice, inDrink, sliceFace, sliceFrom, softDisc, thickness, waterBeads, type Stuff } from "./materials";
 import { body, brim, Contents, empties, floorAt, levelFor, lip, sideAt, volumeUnder, type Body, type Cone, type Flat } from "./physics";
 import { Spill } from "./spill";
+import { cupTextures, texturesNow, type CupTextures } from "./textures";
 
 /**
  * The cup, in 3D (DAN-120, DAN-126): a clear cup, the drink in it with its
@@ -33,7 +36,8 @@ import { Spill } from "./spill";
  * the lid and straw. It is given a look and draws it; given another, it
  * moves to it: the cup grows, the ice drops in, the pearls settle. Nothing
  * here knows about the page: a stage or the picture maker holds it and
- * draws it. What each thing is made of, to the eye, is in `materials`.
+ * draws it. What each thing is made of, to the eye, is in `materials`; the
+ * pictures it is dressed in, once they have been fetched, are in `textures`.
  *
  * What is in the cup behaves as it would (DAN-126): ice floats and pearls
  * sink, a cup that is spun carries its drink round, and one that is tipped
@@ -463,7 +467,7 @@ class Pieces {
  * weight against the drink's: over 1 it sinks, at 1 it hangs where it is.
  */
 const SHAPES: Record<ToppingKind, { r: number; rows: number; rough: number; heavy: number; turns: Turns; opacity?: number; coat?: number; glow?: number; vary?: number }> = {
-  pearl: { r: 0.05, rows: 2, rough: 0.38, heavy: 1.25, turns: "no", coat: 1, glow: 0.7, vary: 0.3 },
+  pearl: { r: 0.055, rows: 2, rough: 0.24, heavy: 1.25, turns: "no", coat: 1, glow: 0.5, vary: 0.3 },
   bean: { r: 0.03, rows: 2, rough: 0.6, heavy: 1.2, turns: "tumbles", vary: 0.3 },
   cube: { r: 0.04, rows: 2, rough: 0.2, heavy: 1.15, turns: "tumbles", coat: 0.7, glow: 0.5 },
   pudding: { r: 0.056, rows: 1.2, rough: 0.32, heavy: 1.12, turns: "tumbles", coat: 0.4, vary: 0.08 },
@@ -478,7 +482,7 @@ const ICE_HEAVY = 0.82;
 
 const SINKS: ToppingKind[] = ["pearl", "bean", "cube", "pudding", "popping", "generic"];
 
-type Topped = { pieces: Pieces; material: Material; kind: ToppingKind };
+type Topped = { pieces: Pieces; material: MeshPhysicalMaterial; kind: ToppingKind; hex: string };
 
 export class CupModel {
   /** Everything, with the middle of the cup's base at the origin. */
@@ -513,11 +517,17 @@ export class CupModel {
 
   /** What every surface is told of the cup and the drink: see `materials`. */
   private readonly facts = cupFacts();
+  /** Water on the cup and bubbles in foam, worked out: what is worn until the photographed ones have been fetched. */
   private readonly beads = waterBeads();
   private readonly froth = frothBubbles();
+  /** The pictures the cup is dressed in, once they are there. They are every cup's: not this one's to throw away. */
+  private dress: CupTextures | null = null;
+  /** Told when the cup has been dressed after it was made: it needs drawing again. */
+  onDressed: (() => void) | null = null;
+  private disposed = false;
   private readonly shellBack = glass(this.facts, { opacity: 0.03, roughness: 0.1, side: BackSide, shine: 0.5, edge: 0.3 });
   private readonly shellFront = glass(this.facts, { opacity: 0.045, roughness: 0.045, side: FrontSide, shine: 1.2, edge: 0.6, beads: true });
-  private readonly lidGlass = glass(this.facts, { opacity: 0.3, roughness: 0.22, side: DoubleSide, shine: 0.9, edge: 0.5 });
+  private readonly lidGlass = glass(this.facts, { opacity: 0.05, roughness: 0.05, side: DoubleSide, shine: 1.4, edge: 0.42 });
   private readonly iceGlass = ice(this.facts);
   private readonly drinkPaint = drink(this.facts);
   private readonly strawPaint = inDrink(this.facts, { color: "#ffffff", roughness: 0.3, coat: 0.6, opacity: 1 });
@@ -636,6 +646,45 @@ export class CupModel {
     this.body.add(back, this.drinkMesh, this.straw, this.ice.mesh, front, this.lidMesh);
     this.ground.add(this.spill.group);
     this.root.add(this.shadow, this.foot, this.glow, this.ground, this.body);
+
+    const now = texturesNow();
+    if (now) this.wear(now);
+    else {
+      void cupTextures().then((made) => {
+        if (!made || this.disposed) return;
+        this.wear(made);
+        this.onDressed?.();
+      });
+    }
+  }
+
+  /** Dresses the cup in the fetched pictures, in place of what was worked out. */
+  private wear(dress: CupTextures): void {
+    this.dress = dress;
+    this.facts.uBeads.value = dress.beads;
+    this.facts.uFroth.value = dress.froth;
+    this.facts.uIce.value = dress.ice;
+    this.facts.uSyrup.value = dress.syrup;
+    this.facts.uReal.value = 1;
+    for (const map of this.sliceMaps.values()) map.dispose();
+    this.sliceMaps.clear();
+    for (const topped of [...this.toppings.values(), ...this.gone]) {
+      const map = this.mapFor(topped.kind, topped.hex);
+      if (!map) continue;
+      topped.material.map = map;
+      if (topped.kind === "slice") topped.material.emissiveMap = map;
+      topped.material.needsUpdate = true;
+    }
+    // The syrup is no longer painted with the drink.
+    this.dirty = true;
+  }
+
+  /** The picture laid on a thing in the drink, for those that have one: a slice of fruit its face, a pudding its pores. */
+  private mapFor(kind: ToppingKind, hex: string): Texture | null {
+    if (kind === "pudding") return this.dress?.pudding ?? null;
+    if (kind !== "slice") return null;
+    if (!this.sliceMaps.has(hex)) this.sliceMaps.set(hex, this.dress ? sliceFrom(this.dress.slice, hex) : sliceFace(hex));
+    return this.sliceMaps.get(hex)!;
   }
 
   /** The height the cup is heading for, and its width at the rim. */
@@ -646,7 +695,7 @@ export class CupModel {
   /**
    * Draws this look from now on. With `animate`, it moves there: the cup
    * grows, ice and toppings drop in. `accent` is the shop's colour, for the
-   * straw and the lid.
+   * straw.
    */
   set(look: DrinkVisualState, options: { now: number; animate: boolean; accent?: string }): void {
     const { now, animate } = options;
@@ -863,14 +912,14 @@ export class CupModel {
     if (kind === "cube" || kind === "pudding" || kind === "jelly") geometry = this.block;
     if (kind === "slice") {
       geometry = this.round;
-      // The slice's colours are in its picture.
-      if (!this.sliceMaps.has(hex)) this.sliceMaps.set(hex, sliceFace(hex));
-      stuff.map = this.sliceMaps.get(hex);
+      // The slice's colours are in its picture, and the light comes through it.
       stuff.color = "#ffffff";
+      stuff.lit = 0.32;
     }
+    stuff.map = this.mapFor(kind, hex) ?? undefined;
     const material = inDrink(this.facts, stuff);
     const capacity = kind === "sago" ? 160 : kind === "bean" ? 220 : kind === "slice" ? 8 : 140;
-    return { pieces: new Pieces(geometry, material, capacity, shape.opacity !== undefined ? 11 : 6, this.world, shape.heavy, shape.turns), material, kind };
+    return { pieces: new Pieces(geometry, material, capacity, shape.opacity !== undefined ? 11 : 6, this.world, shape.heavy, shape.turns), material, kind, hex };
   }
 
   /**
@@ -1154,8 +1203,19 @@ export class CupModel {
     // What every surface is told: where the drink's side is, how thick it is, how wet the cup.
     this.facts.uCone.value.set(rb - WALL_GAP, rt - WALL_GAP, h, FLOOR);
     this.facts.uThick.value = this.thick.value;
+    this.facts.uTint.value.set(0, 0, 0);
+    for (const name of ["top", "bottom"] as const) {
+      const [r, g, b] = this.tones[name].map((part) => part.value);
+      shade.setRGB(r, g, b, SRGBColorSpace);
+      this.facts.uTint.value.x += shade.r / 2;
+      this.facts.uTint.value.y += shade.g / 2;
+      this.facts.uTint.value.z += shade.b / 2;
+    }
     this.facts.uCap.value = tall > 0.05 ? this.foam.value * Math.min(0.24, 0.26 / Math.max(0.6, tall)) * tall : 0;
     this.facts.uWet.value = this.wet.value;
+    shade.setRGB(this.tones.streak[0].value, this.tones.streak[1].value, this.tones.streak[2].value, SRGBColorSpace);
+    this.facts.uStreak.value.set(shade.r, shade.g, shade.b, this.streak.value);
+    this.facts.uLevel.value = surface;
 
     // The lid: up its skirt, over its edge, and flat across.
     at = 0;
@@ -1178,8 +1238,8 @@ export class CupModel {
     const accent = new Color().setRGB(this.tones.accent[0].value, this.tones.accent[1].value, this.tones.accent[2].value, SRGBColorSpace);
     this.lidMesh.visible = sealed > 0.01;
     this.lidMesh.position.y = (1 - sealed) * 0.8;
-    this.lidGlass.opacity = 0.4 * sealed;
-    this.lidGlass.color.copy(new Color(0xffffff).lerp(accent, 0.3));
+    // The lid is clear plastic, as the cup is: it is seen by its edges and by what it reflects.
+    this.lidGlass.opacity = 0.05 * sealed;
     // The straw leans across the cup, its foot near the floor on one side and its top past the rim on the other.
     const foot = new Vector3(-rb * 0.42, FLOOR + 0.02, rb * 0.1);
     const top = new Vector3(rt * 0.3, h + STRAW_ABOVE, -rt * 0.08);
@@ -1244,7 +1304,9 @@ export class CupModel {
     const colors = this.drink.colors!;
     const read = (name: keyof CupModel["tones"]) => this.tones[name].map((part) => part.value) as [number, number, number];
     const [top, bottom, streak, foam] = [read("top"), read("bottom"), read("streak"), read("foam")];
-    const syrup: [number, number, number] = [bottom[0] * 0.6, bottom[1] * 0.46, bottom[2] * 0.36];
+    // Syrup lies dark under milk. Under a clear tea the light of the table comes up through it, and it glows.
+    const clear = 1 - smooth(6, 30, this.thick.value);
+    const syrup: [number, number, number] = [bottom[0] * (0.6 + 0.52 * clear), bottom[1] * (0.46 + 0.5 * clear), bottom[2] * (0.36 + 0.22 * clear)];
     const [split, sugar, streaked] = [this.split.value, this.sugar.value, this.streak.value];
     const parts = this.drink.parts!;
     const half = Math.max(0.012, this.soft.value * 0.5);
@@ -1268,13 +1330,14 @@ export class CupModel {
         let a = 0;
         let froth = 0;
 
-        const settled = sugar * (1 - smooth(0, 0.16 + 0.2 * sugar, v)) * 0.6;
+        const settled = sugar * (1 - smooth(0, 0.16 + 0.2 * sugar, v)) * 0.48;
         r += (syrup[0] - r) * settled;
         g += (syrup[1] - g) * settled;
         b += (syrup[2] - b) * settled;
         a += (1 - a) * settled * 0.6;
 
-        if (streaked > 0 && !onTop) {
+        // Syrup down the side is painted here only until its picture has been fetched: see `materials`.
+        if (streaked > 0 && !onTop && !this.dress) {
           let most = 0;
           for (const one of this.streaks) {
             let d = Math.abs(phi - one.at) % TAU;
@@ -1314,6 +1377,7 @@ export class CupModel {
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const topped of [...this.toppings.values(), ...this.gone]) {
       topped.pieces.mesh.dispose();
       topped.material.dispose();

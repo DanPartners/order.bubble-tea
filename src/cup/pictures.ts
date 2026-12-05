@@ -3,6 +3,7 @@ import { drinkVisualKey, type DrinkVisualState } from "@/lib/drink-visuals";
 import { CUP_SIZES } from "./dims";
 import { CupModel } from "./model";
 import { aim, makeRenderer, makeScene, VIEWS } from "./scene";
+import { dressed } from "./textures";
 
 /**
  * Still pictures of cups, for the menu and the bill (DAN-120): the same 3D
@@ -16,6 +17,8 @@ const SIZES: Record<PictureSize, [number, number]> = { card: [360, 468], line: [
 const KEPT = 40;
 /** How much of a picture, at its foot, the ground thins out over. */
 const FOOT = 0.035;
+/** How long the first picture waits for the cup's textures, in thousandths of a second. */
+const PATIENCE = 1500;
 
 type Job = { key: string; look: DrinkVisualState; accent: string; size: PictureSize; done: (picture: HTMLCanvasElement | null) => void };
 
@@ -109,7 +112,8 @@ export function picture(look: DrinkVisualState, accent: string, size: PictureSiz
     waiting.push({ key, look, accent, size, done });
     if (!running) {
       running = true;
-      window.requestAnimationFrame(work);
+      // The cup is drawn dressed, where it can be: the first picture waits a moment for that.
+      void dressed(PATIENCE).then(() => window.requestAnimationFrame(work));
     }
   });
   asked.set(key, promise);

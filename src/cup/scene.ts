@@ -1,4 +1,4 @@
-import { BackSide, BufferAttribute, DirectionalLight, DoubleSide, Mesh, MeshBasicMaterial, NeutralToneMapping, PerspectiveCamera, PMREMGenerator, PlaneGeometry, Scene, SphereGeometry, WebGLRenderer } from "three";
+import { AmbientLight, BackSide, BufferAttribute, DirectionalLight, DoubleSide, Mesh, MeshBasicMaterial, NeutralToneMapping, PerspectiveCamera, PMREMGenerator, PlaneGeometry, Scene, SphereGeometry, WebGLRenderer } from "three";
 import type { CupDims } from "./dims";
 import { FIELD, fit, heightAt, WHOLE_PITCH } from "./frame";
 
@@ -10,16 +10,18 @@ import { FIELD, fit, heightAt, WHOLE_PITCH } from "./frame";
 export function makeRenderer(canvas: HTMLCanvasElement): WebGLRenderer {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
   renderer.toneMapping = NeutralToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  renderer.toneMappingExposure = 0.8;
   renderer.setClearColor(0x000000, 0);
   return renderer;
 }
 
 /**
  * The room the cup stands in, as a photographer would set it for a drink in
- * clear plastic (DAN-126). The walls are grey: a clear cup is drawn by what
- * its edges reflect, and against a pale page that has to be darker than the
- * page. The table is pale and lights the cup from below. Four lamps: a
+ * clear plastic (DAN-126, DAN-127). The walls are dark, as a studio's are:
+ * a clear cup is drawn by what its edges reflect, and against a pale page
+ * that has to be darker than the page; and a dark tea is not washed out by
+ * a bright room reflected in the cup in front of it. The table is pale and
+ * lights the cup from below. Four lamps: a
  * wide one to the left, whose long reflection runs down that side of the
  * cup; a narrow one to the right, for a thin line down the other; one
  * overhead, which the ice shines with; and a wide, soft one behind, which
@@ -34,7 +36,7 @@ function studio(): { room: Scene; dispose: () => void } {
   const greys = new Float32Array(places.count * 3);
   for (let i = 0; i < places.count; i++) {
     const up = places.getY(i) / 40;
-    const grey = up >= 0 ? 0.26 + 0.4 * Math.pow(up, 0.7) : 0.26 + 0.5 * Math.pow(-up, 0.45);
+    const grey = up >= 0 ? 0.07 + 0.3 * Math.pow(up, 0.7) : 0.07 + 0.55 * Math.pow(-up, 0.45);
     greys.fill(grey, i * 3, i * 3 + 3);
   }
   dome.setAttribute("color", new BufferAttribute(greys, 3));
@@ -74,11 +76,13 @@ function studio(): { room: Scene; dispose: () => void } {
 /** A scene with its studio and its lights. Call `light()` again after the browser gives a lost canvas back. */
 export function makeScene(renderer: WebGLRenderer): { scene: Scene; light: () => void; dispose: () => void } {
   const scene = new Scene();
-  const key = new DirectionalLight(0xfff6ea, 2.3);
+  const key = new DirectionalLight(0xfff6ea, 1.95);
   key.position.set(-2.4, 3.2, 2.8);
   const rim = new DirectionalLight(0xffffff, 0.55);
   rim.position.set(2.4, 1.4, -2.2);
-  scene.add(key, rim);
+  // The room is dark, for the plastic to reflect. The drink is lit as in a studio, with its shadows filled: this light is on what is matt and is not reflected.
+  const fill = new AmbientLight(0xfffaf2, 0.62);
+  scene.add(key, rim, fill);
   let room: Scene["environment"] = null;
   const light = () => {
     scene.environment?.dispose();
@@ -98,6 +102,7 @@ export function makeScene(renderer: WebGLRenderer): { scene: Scene; light: () =>
       room?.dispose();
       key.dispose();
       rim.dispose();
+      fill.dispose();
     },
   };
 }
