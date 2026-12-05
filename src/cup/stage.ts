@@ -13,7 +13,8 @@ import { aim, makeRenderer, makeScene, VIEWS, type View, type ViewName } from ".
  * A finger moves the cup itself (DAN-126). Across, it spins it, and the
  * drink is carried round. Up or down, it tips it, toward the eye or away:
  * tipped far enough, the lid and straw lift away, the camera steps back to
- * take in the whole cup, and what is in the cup can pour out. A while
+ * take in the whole cup, and what is in the cup can pour out; tipped right
+ * over, all of it does, the drink and what is in it (DAN-127). A while
  * after it is let go, the cup is put right: turned back, stood up, filled
  * again. Where motion is to be kept down (`still`) none of that happens: a
  * finger turns the cup as it always did, and it goes back at once.
@@ -21,10 +22,10 @@ import { aim, makeRenderer, makeScene, VIEWS, type View, type ViewName } from ".
 
 /** How far the cup spins and tips for each pixel a finger moves. */
 const SPIN = 0.011;
-const TIP = 0.006;
-/** The furthest the cup tips: toward the eye, and away. */
-const TIP_MOST = 1.2;
-const TIP_LEAST = -1.15;
+const TIP = 0.008;
+/** The furthest the cup tips, toward the eye and away: right over, its mouth lower than its foot, so that everything in it falls out (DAN-127). */
+const TIP_MOST = 2;
+const TIP_LEAST = -2;
 /** A finger spinning the cup wanders up and down this many pixels without tipping it. */
 const WANDER = 24;
 /** Tipped past this, the cup is open: its lid and straw are off. */
@@ -33,6 +34,9 @@ const OPENS = 0.12;
 const RESTS = 3000;
 /** Where an open cup is seen from: further back, and from higher, so what leaves it is seen to land. */
 const HELD = { pitch: 0.46, zoom: 0.74, at: 0.3 };
+/** Tipped past this the cup is nearly over, and is seen from further back still: what falls out of it lies wider than what pours from it (DAN-127). */
+const NEARLY_OVER = 1.3;
+const EMPTIED = { pitch: 0.46, zoom: 0.64, at: 0.3 };
 
 export class CupStage {
   private readonly canvas: HTMLCanvasElement;
@@ -62,6 +66,8 @@ export class CupStage {
   private drag: { id: number; x: number; y: number; wandered: number; tipping: boolean } | null = null;
   /** Tipped open: the lid is off, the camera stands back, and the cup can spill. */
   private open = false;
+  /** Tipped nearly over since it was opened: the camera has stepped back a second time, and stays there until the cup is put right. */
+  private over = false;
   /** The view and the lid the page last asked for: what an open cup goes back to. */
   private wanted: View = VIEWS.whole;
   private sealed = true;
@@ -159,6 +165,7 @@ export class CupStage {
     this.tipped.go(0, now, this.still ? 0 : 720, travel);
     if (this.open) {
       this.open = false;
+      this.over = false;
       this.onHeld?.(false);
       // The lid waits for whatever has to drop back in.
       const back = this.model.recover(now);
@@ -229,6 +236,10 @@ export class CupStage {
     }
     this.tipped.go(Math.min(TIP_MOST, Math.max(TIP_LEAST, this.tipped.value + tips * TIP)), now, 0);
     if (!this.open && Math.abs(this.tipped.value) > OPENS) this.lift();
+    if (this.open && !this.over && Math.abs(this.tipped.value) > NEARLY_OVER) {
+      this.over = true;
+      this.see({ ...EMPTIED, yaw: this.wanted.yaw });
+    }
   };
 
   private readonly up = (event: PointerEvent): void => {

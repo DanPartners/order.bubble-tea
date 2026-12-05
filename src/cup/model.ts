@@ -24,7 +24,7 @@ import type { DrinkVisualState, ToppingKind } from "@/lib/drink-visuals";
 import { CUP_SIZES, FLOOR, seeded, STRAW_ABOVE, type CupDims } from "./dims";
 import { arrival, Moving, opening, travel } from "./ease";
 import { cupFacts, drink, frothBubbles, glass, ice, inDrink, sliceFace, softDisc, thickness, waterBeads, type Stuff } from "./materials";
-import { body, brim, Contents, floorAt, levelFor, lip, sideAt, volumeUnder, type Body, type Cone, type Flat } from "./physics";
+import { body, brim, Contents, empties, floorAt, levelFor, lip, sideAt, volumeUnder, type Body, type Cone, type Flat } from "./physics";
 import { Spill } from "./spill";
 
 /**
@@ -67,8 +67,15 @@ const CARRIED = 0.7;
 /** How fast the drink's top swings, and how soon the swinging dies away. */
 const SWING = 14;
 const DYING = 0.25;
-/** How long the drink over the lip takes to run out. */
+/** How long the drink over the lip takes to run out, and how long the last of it takes from a cup tipped right over (DAN-127). */
 const RUN_OUT = 0.09;
+const RUNS_DRY = 0.1;
+/** Past this much of straight down along its axis, the cup is upended: the last of the drink does not run, it is gone (DAN-127). */
+const UPENDED = 0.12;
+/** Tipped as far as its side, the cup is held this far clear of the ground: what slides out of it lands under its lip. */
+const HELD_CLEAR = 0.26;
+/** However much fell out, all of it has started to drop back in within this long, in thousandths of a second (DAN-127). */
+const BACK_WITHIN = 900;
 /** However the cup is held, its drink is never drawn lying past this: the cup's own measure of straight up. */
 const STEEPEST = 0.22;
 /** How long everything must be at rest before the cup stops working it out, and how little anything may have moved in that time. */
@@ -180,7 +187,8 @@ class Turned {
         if (top && kind > 1.5) {
           // The top and its rim: on the flat, as far out as they were of the way to the side.
           pr = (r / wide) * edge[j];
-          py = (top.d - across[j] * pr) / top.ny + (y - top.level) * Math.min(1, scale[j]);
+          // Never under the floor: of a drink that has all but run out, what is short of the side lies on it.
+          py = Math.max(floor, (top.d - across[j] * pr) / top.ny + (y - top.level) * Math.min(1, scale[j]));
         } else if (top) {
           py = floor + (y - floor) * scale[j];
           pr = r + lean * (py - y);
@@ -350,14 +358,14 @@ class Pieces {
 
   /** Whatever has left the cup is brought back, to drop in again from above. The answer is how many. */
   take(now: number): number {
-    let count = 0;
-    for (const piece of this.pieces) {
-      if (!piece.body.out || piece.leaving) continue;
-      this.lift(piece, count);
-      piece.due = now + 560 + count * 45;
-      count++;
-    }
-    return count;
+    const back = this.pieces.filter((piece) => piece.body.out && !piece.leaving);
+    // They follow one another in. However many they are, the last is not long after the first.
+    const apart = Math.min(45, BACK_WITHIN / Math.max(1, back.length));
+    back.forEach((piece, i) => {
+      this.lift(piece, i);
+      piece.due = now + 560 + i * apart;
+    });
+    return back.length;
   }
 
   /** Lets go what is due, and lifts away what is leaving. True while any is waiting or on its way. */
@@ -392,9 +400,10 @@ class Pieces {
    * Turns each piece as it moves: a cube rolls over as it goes, a slice of
    * fruit keeps its face to the side of the cup and stays under the drink.
    * One that has just left the cup is from now on turned as the ground
-   * sees it (`out` is from the cup's turning to the ground's).
+   * sees it (`out` is from the cup's turning to the ground's). In a cup
+   * that keeps nothing (`loose`) a slice is held under no drink.
    */
-  turn(dt: number, top: Flat, floor: number, out: Quaternion): void {
+  turn(dt: number, top: Flat, floor: number, out: Quaternion, loose: boolean): void {
     for (const piece of this.pieces) {
       const b = piece.body;
       if (b.out && !piece.lying) {
@@ -404,6 +413,8 @@ class Pieces {
       if (b.held) continue;
       if (this.turns === "faces" && !b.out) {
         piece.q.setFromAxisAngle(UP, Math.atan2(piece.home.z, piece.home.x) - Math.atan2(b.z, b.x)).multiply(piece.rest);
+        // A cup that keeps nothing has no drink to hold it under: it slides out with the rest.
+        if (loose) continue;
         const high = (top.d - top.nx * b.x - top.nz * b.z) / top.ny - SLICE_ROOM;
         const low = floor + SLICE_ROOM;
         const y = high < low ? Math.max(floor + b.r, (high + low) / 2) : Math.min(high, Math.max(low, b.y));
@@ -559,6 +570,8 @@ export class CupModel {
   private leant = false;
   /** How fast the drink is leaving the cup. */
   private pouring = 0;
+  /** Tipped right over with its lid off: the cup keeps nothing (DAN-127). */
+  private emptying = false;
   /** Whether what is in the cup is being worked out, when it last was, and how long all of it has been at rest. */
   private awake = false;
   private last = 0;
@@ -932,9 +945,11 @@ export class CupModel {
     this.body.position.copy(at).applyQuaternion(this.body.quaternion).negate().add(at);
     const far = Math.abs(tip);
     if (far > 0) {
-      this.body.position.y += Math.max(0, rb * Math.sin(far) - (h / 2) * (1 - Math.cos(far))) + 0.1 * smooth(0, 0.3, far);
-      // The hand that tips it draws it back: across the line it tips about.
-      const back = DRAWN_BACK * Math.sin(tip);
+      // Whichever is lowest clears the ground: the edge of its foot, or, tipped right over, its lip.
+      const [foot, mouth] = [rb * Math.sin(far) - (h / 2) * (1 - Math.cos(far)), (this.rt.value + 0.03) * Math.sin(far) - (h / 2) * (1 + Math.cos(far))];
+      this.body.position.y += Math.max(0, foot, mouth) + 0.1 * smooth(0, 0.3, far) + HELD_CLEAR * smooth(1.15, 1.6, far);
+      // The hand that tips it draws it back: across the line it tips about. Past lying on its side, no further.
+      const back = DRAWN_BACK * Math.sign(tip) * Math.sin(Math.min(far, Math.PI / 2));
       this.body.position.x += Math.sin(round - TIPS) * back;
       this.body.position.z -= Math.cos(round - TIPS) * back;
     }
@@ -993,6 +1008,11 @@ export class CupModel {
     const has = surface - FLOOR > 0.05;
     const flat = this.flat;
     at.copy(this.facing).applyQuaternion(this.turnIn);
+    // Tipped right over with its lid off, the cup keeps nothing: its side slopes down to its mouth (DAN-127).
+    const emptying = this.open && this.sealed.value < 0.5 && empties({ h, rt, rb, floor: FLOOR }, at.y);
+    this.emptying = emptying;
+    // Its mouth well below its foot, nothing is left to run: it has gone.
+    const upended = at.y < -UPENDED;
     if (at.y < STEEPEST) {
       const lean = Math.hypot(at.x, at.z) || 1;
       const most = Math.sqrt(1 - STEEPEST * STEEPEST);
@@ -1015,9 +1035,23 @@ export class CupModel {
     const full = has ? volumeUnder(cup, { nx: 0, ny: 1, nz: 0, d: surface }) : 0;
     const amount = full * this.kept.value;
     flat.d = levelFor(cup, flat.nx, flat.ny, flat.nz, amount);
-    // The lip, at its lowest. A last little is never poured: the drink's top is drawn out from the cup's axis.
+    // The lip, at its lowest. A last little is never poured, but from a cup tipped right over: the drink's top is drawn out from the cup's axis.
     const limit = Math.max(brim(cup, flat.nx, flat.ny, flat.nz), flat.ny * (FLOOR + 0.02));
-    if (flat.d > limit) {
+    if (emptying) {
+      if (dt > 0 && amount > 0) {
+        // What is left runs out along the cup's side, and is gone.
+        const out = this.kept.value < 0.004 || upended ? amount : amount * (1 - Math.exp(-dt / RUNS_DRY));
+        const where = lip(cup, flat.nx, flat.nz);
+        this.kept.go(Math.max(0, (amount - out) / full), 0, 0);
+        this.pouring = out / dt;
+        if (where) {
+          at.set(...where).applyMatrix4(this.outOf);
+          axis.set(0, h, 0).applyMatrix4(this.outOf);
+          axis.subVectors(at, axis).setY(0).normalize();
+          this.spill.pour(out, at.addScaledVector(axis, 0.03), axis, 1.2 + Math.min(2.5, this.pouring * 2), dt);
+        }
+      }
+    } else if (flat.d > limit) {
       flat.d = limit;
       if (this.open && this.sealed.value < 0.5 && dt > 0 && full > 0) {
         const out = Math.max(0, amount - volumeUnder(cup, flat)) * (1 - Math.exp(-dt / RUN_OUT));
@@ -1033,7 +1067,7 @@ export class CupModel {
         }
       }
     }
-    flat.d = Math.max(flat.d, flat.ny * (FLOOR + 0.004));
+    if (!emptying) flat.d = Math.max(flat.d, flat.ny * (FLOOR + 0.004));
     const seen = has && amount > 0.003;
     this.drinkMesh.visible = seen;
     if (seen) this.drink.shape(this.drinkOutline, { ...flat, cup, level: surface, rows: this.drinkRows });
@@ -1076,7 +1110,7 @@ export class CupModel {
     }
     world.escaped.length = 0;
     const falling = world.fall(dt);
-    for (const pieces of this.everything()) pieces.turn(dt, flat, FLOOR, this.turnOut);
+    for (const pieces of this.everything()) pieces.turn(dt, flat, FLOOR, this.turnOut, this.emptying);
     const wet = this.spill.step(dt);
     return falling > 0.05 || Math.abs(world.swirl) > 0.05 || world.pull.speed > 0 || this.pouring > 0 || wet;
   }

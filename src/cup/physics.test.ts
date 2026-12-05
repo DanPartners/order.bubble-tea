@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CUP_SIZES, FLOOR } from "./dims";
-import { body, brim, Contents, floorAt, levelFor, lip, sideAt, volumeUnder, type Body, type Cone, type Flat } from "./physics";
+import { body, brim, Contents, empties, floorAt, levelFor, lip, sideAt, volumeUnder, type Body, type Cone, type Flat } from "./physics";
 
 const cup: Cone = { ...CUP_SIZES.regular, floor: FLOOR };
 const level = (d: number): Flat => ({ nx: 0, ny: 1, nz: 0, d });
@@ -241,5 +241,99 @@ describe("what is in the drink (DAN-126)", () => {
     expect(waiting.y).toBe(1.8);
     world.remove(waiting);
     expect(world.bodies).toHaveLength(0);
+  });
+});
+
+describe("a cup tipped right over (DAN-127)", () => {
+  /** Which way things fall in a cup tipped by this many degrees, its mouth toward -z. */
+  const tipped = (degrees: number): [number, number, number] => {
+    const a = (degrees * Math.PI) / 180;
+    return [0, -Math.cos(a), -Math.sin(a)];
+  };
+  /** A drink that has run out: its top lies under everything. */
+  const dry = (): Flat => ({ ...leaning(77), d: -2 });
+  const filled = (): { world: Contents; all: Body[] } => {
+    const world = new Contents();
+    const all: Body[] = [];
+    for (let i = 0; i < 14; i++) all.push(Object.assign(body(0.05, 1.25), { x: 0.1 * Math.cos(i * 2.4), y: 0.1 + 0.03 * i, z: 0.1 * Math.sin(i * 2.4) }));
+    for (let i = 0; i < 4; i++) all.push(Object.assign(body(0.083, 0.82), { x: 0.12 * Math.cos(i * 1.6), y: 0.8 + 0.1 * i, z: 0.12 * Math.sin(i * 1.6) }));
+    for (const one of all) world.add(one);
+    return { world, all };
+  };
+
+  it("knows when a cup keeps nothing: once its lowest side slopes down to its mouth", () => {
+    const up = (degrees: number) => Math.cos((degrees * Math.PI) / 180);
+    expect(empties(cup, up(0))).toBe(false);
+    expect(empties(cup, up(69))).toBe(false);
+    expect(empties(cup, up(80))).toBe(false);
+    expect(empties(cup, up(86))).toBe(true);
+    expect(empties(cup, up(90))).toBe(true);
+    expect(empties(cup, up(115))).toBe(true);
+  });
+
+  it("lets everything slide out of an open cup held mouth down: pearls as well as ice", () => {
+    const { world, all } = filled();
+    const down = tipped(112);
+    let left = 0;
+    for (let i = 0; i < 300; i++) {
+      world.step(1 / 60, cup, dry(), down, 0, true);
+      left += world.escaped.length;
+      world.escaped.length = 0;
+    }
+    expect(all.every((one) => one.out)).toBe(true);
+    expect(left).toBe(all.length);
+  });
+
+  it("slides them out, and does not shoot them out: they rub against the cup as they go", () => {
+    const { world, all } = filled();
+    const down = tipped(112);
+    let quickest = 0;
+    for (let i = 0; i < 300; i++) {
+      world.step(1 / 60, cup, dry(), down, 0, true);
+      for (const one of world.escaped) quickest = Math.max(quickest, Math.hypot(one.vx, one.vy, one.vz));
+      world.escaped.length = 0;
+    }
+    expect(all.every((one) => one.out)).toBe(true);
+    // Left to slide freely down the length of the cup they would leave it at 9 or more.
+    expect(quickest).toBeLessThan(6);
+  });
+
+  it("still keeps pearls in an open cup that is only tipped far, not over", () => {
+    const { world, all } = filled();
+    run(world, 4, dry(), { down: tipped(70), open: true });
+    expect(all.filter((one) => one.r === 0.05).every((one) => !one.out)).toBe(true);
+  });
+
+  it("keeps everything in a cup that is not open, even held mouth down", () => {
+    const { world, all } = filled();
+    run(world, 4, dry(), { down: tipped(112), open: false });
+    expect(all.every((one) => !one.out)).toBe(true);
+    // At the rim, give or take what the pile pressing on them pushes them.
+    expect(all.every((one) => one.y <= cup.h - one.r + 0.01)).toBe(true);
+    expect(all.every(inside)).toBe(true);
+  });
+
+  it("lays what falls out beside what is there already, not in it, and it comes to rest", () => {
+    const world = new Contents();
+    const all: Body[] = [];
+    for (let i = 0; i < 16; i++) all.push(Object.assign(body(i % 4 === 0 ? 0.083 : 0.05, 1.25), { x: 0.9 + 0.01 * (i % 3), y: 0.3 + 0.12 * i, z: 0.2 - 0.01 * (i % 2), vx: 0.4, out: true }));
+    for (const one of all) world.add(one);
+    let fastest = Infinity;
+    for (let i = 0; i < 360; i++) fastest = world.fall(1 / 60);
+    for (const one of all) expect(one.y).toBeGreaterThanOrEqual(one.r - 1e-6);
+    for (let i = 0; i < all.length; i++) {
+      for (let j = i + 1; j < all.length; j++) {
+        const [a, b] = [all[i], all[j]];
+        expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeGreaterThan(a.r + b.r - 0.004);
+      }
+    }
+    // Nothing is left standing on anything else, and nothing is still going anywhere.
+    expect(all.every((one) => one.y < one.r + 0.01)).toBe(true);
+    expect(fastest).toBeLessThan(0.05);
+  });
+
+  it("does nothing to the ground when nothing has left the cup", () => {
+    const { world } = filled();
+    expect(world.fall(1 / 60)).toBe(0);
   });
 });

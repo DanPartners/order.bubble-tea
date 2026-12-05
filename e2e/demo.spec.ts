@@ -249,12 +249,13 @@ test.describe("the demo shops", () => {
 
     const reduced = await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
     const box = (await cup.boundingBox())!;
-    const [x, y] = [box.x + box.width / 2, box.y + box.height * 0.4];
+    const [x, y] = [box.x + box.width / 2, box.y + box.height * 0.15];
     // A finger on the cup is on the live cup, not on the flat one that held its place.
     expect(await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.tagName, [x, y])).toBe("CANVAS");
     await page.mouse.move(x, y);
     await page.mouse.down();
-    for (let step = 1; step <= 8; step++) await page.mouse.move(x, y + step * 20);
+    // Far enough to tip it right over, where everything in it falls out (DAN-127).
+    for (let step = 1; step <= 16; step++) await page.mouse.move(x, y + step * 20);
     if (reduced) {
       // Where motion is kept down the cup is not tipped at all.
       await expect(cup).not.toHaveAttribute("data-held");

@@ -102,6 +102,16 @@ export function floorAt(cup: Cone, top: Flat, cx: number, sz: number): number {
   return Math.min(wide, Math.max(0, (top.d - top.ny * cup.floor) / across));
 }
 
+/**
+ * Whether a cup held this way keeps nothing (DAN-127). `up` is how much of
+ * straight up lies along the cup's axis: 1 standing, 0 on its side, under 0
+ * with its mouth down. Once its lowest side slopes down to its mouth, the
+ * drink runs out along it and what was in the drink slides after it.
+ */
+export function empties(cup: Cone, up: number): boolean {
+  return up < (cup.rt - cup.rb) / Math.hypot(cup.h, cup.rt - cup.rb);
+}
+
 /** One thing in the drink: a pearl, a cube of ice. */
 export type Body = {
   x: number;
@@ -130,6 +140,8 @@ const STEP = 1 / 120;
 const THICK = 6;
 const THICKER = 14;
 const AIR = 0.35;
+/** How what is out of the drink is slowed as it slides against the cup or against its fellows: it slides from a cup tipped right over, and does not shoot from it (DAN-127). */
+const RUB = 14;
 /** How much of its speed a thing keeps when it strikes the cup. Under `SOFT` it does not bounce at all. */
 const BOUNCE = 0.2;
 const SOFT = 1.2;
@@ -149,6 +161,8 @@ export class Contents {
   readonly bodies: Body[] = [];
   /** Those that went over the lip in the last step, for whoever keeps their places to move them to the ground. */
   readonly escaped: Body[] = [];
+  /** Those out of the cup, as `fall` last found them. */
+  private readonly lying: Body[] = [];
   /** How fast the drink turns in the cup: it stays behind when the cup is spun, and carries what is in it. */
   swirl = 0;
   /** Where the drink is running out, and how fast it pulls what floats near toward it. */
@@ -243,11 +257,13 @@ export class Contents {
     for (let i = 0; i < bodies.length; i++) {
       const b = bodies[i];
       if (b.held || b.out) continue;
-      // What lies against something and has all but stopped, stops.
-      if (this.touched[i] && Math.hypot(b.vx, b.vy, b.vz) < 0.25) {
-        b.vx *= 0.82;
-        b.vy *= 0.82;
-        b.vz *= 0.82;
+      if (this.touched[i]) {
+        // What lies against something and has all but stopped, stops. What slides out of the drink rubs as it goes.
+        const dry = Math.min(1, Math.max(0, 0.5 - (top.d - (top.nx * b.x + top.ny * b.y + top.nz * b.z)) / (2 * b.r)));
+        const kept = Math.hypot(b.vx, b.vy, b.vz) < 0.25 ? 0.82 : Math.exp(-RUB * dry * h);
+        b.vx *= kept;
+        b.vy *= kept;
+        b.vz *= kept;
       }
       fastest = Math.max(fastest, Math.hypot(b.vx - this.swirl * b.z, b.vy, b.vz + this.swirl * b.x));
     }
@@ -257,7 +273,8 @@ export class Contents {
   /**
    * Keeps everything inside the cup: on its floor, within its side. Over
    * the lip of an open cup a thing is out, and so is one the pouring drink
-   * takes with it.
+   * takes with it. A cup that is not open and is held mouth down keeps
+   * everything in at its rim, as its lid would.
    */
   private keep(cup: Cone, down: readonly [number, number, number], open: boolean): void {
     const lean = (cup.rt - cup.rb) / cup.h;
@@ -280,10 +297,17 @@ export class Contents {
         if (b.vy < 0) b.vy = b.vy < -SOFT ? -b.vy * BOUNCE : 0;
         this.touched[i] = 1;
       }
+      if (!open && down[1] > 0 && b.y > cup.h - b.r && b.y < cup.h + b.r) {
+        // Held mouth down with its lid on: the lid is there, whatever presses on it.
+        b.y = cup.h - b.r;
+        if (b.vy > 0) b.vy = 0;
+        this.touched[i] = 1;
+      }
       const across = Math.hypot(b.x, b.z);
       const within = b.y <= cup.h;
       if (!within && open) {
-        if (across > cup.rt) {
+        // Past the rim: out once it is clear of the mouth, and at once from a cup held mouth down, which nothing falls back into.
+        if (across > cup.rt || down[1] > 0) {
           b.out = true;
           this.escaped.push(b);
         }
@@ -375,25 +399,68 @@ export class Contents {
     }
   }
 
-  /** What has left the cup falls to the ground and comes to rest there. The answer is the speed of the fastest of them. */
+  /**
+   * What has left the cup falls to the ground and comes to rest there,
+   * beside what lies there already and not in it (DAN-127). The answer is
+   * the speed of the fastest of them.
+   */
   fall(dt: number): number {
-    let fastest = 0;
-    for (const b of this.bodies) {
-      if (!b.out || b.held) continue;
-      b.vy -= GRAVITY * dt;
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
-      b.z += b.vz * dt;
-      if (b.y < b.r) {
+    const lying = this.lying;
+    lying.length = 0;
+    for (const b of this.bodies) if (b.out && !b.held) lying.push(b);
+    if (dt <= 0 || lying.length === 0) return 0;
+    const steps = Math.max(1, Math.min(4, Math.ceil(dt / (STEP * 2) - 1e-6)));
+    const h = Math.min(dt / steps, STEP * 4);
+    for (let step = 0; step < steps; step++) {
+      for (const b of lying) {
+        b.vy -= GRAVITY * h;
+        b.x += b.vx * h;
+        b.y += b.vy * h;
+        b.z += b.vz * h;
+      }
+      // Each pair that overlaps parts, the smaller giving way more; one that comes down on another slides off it.
+      for (let i = 0; i < lying.length; i++) {
+        const a = lying[i];
+        for (let j = i + 1; j < lying.length; j++) {
+          const b = lying[j];
+          const [dx, dy, dz] = [b.x - a.x, b.y - a.y, b.z - a.z];
+          const reach = a.r + b.r;
+          const apart = dx * dx + dy * dy + dz * dz;
+          if (apart >= reach * reach) continue;
+          const far = Math.sqrt(apart);
+          const [nx, ny, nz] = far > 1e-6 ? [dx / far, dy / far, dz / far] : [0.6, 0, 0.8];
+          const [ma, mb] = [a.r * a.r * a.r, b.r * b.r * b.r];
+          const [ga, gb] = [mb / (ma + mb), ma / (ma + mb)];
+          const over = reach - far;
+          a.x -= nx * over * ga;
+          a.y -= ny * over * ga;
+          a.z -= nz * over * ga;
+          b.x += nx * over * gb;
+          b.y += ny * over * gb;
+          b.z += nz * over * gb;
+          const closing = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny + (b.vz - a.vz) * nz;
+          if (closing < 0) {
+            a.vx += nx * closing * ga;
+            a.vy += ny * closing * ga;
+            a.vz += nz * closing * ga;
+            b.vx -= nx * closing * gb;
+            b.vy -= ny * closing * gb;
+            b.vz -= nz * closing * gb;
+          }
+        }
+      }
+      for (const b of lying) {
+        if (b.y > b.r) continue;
         b.y = b.r;
         b.vy = b.vy < -SOFT * 2 ? -b.vy * BOUNCE : 0;
-        const grip = Math.exp(-7 * dt);
+        const grip = Math.exp(-7 * h);
         b.vx *= grip;
         b.vz *= grip;
         if (Math.hypot(b.vx, b.vz) < 0.05) b.vx = b.vz = 0;
       }
-      fastest = Math.max(fastest, Math.hypot(b.vx, b.vy, b.vz));
     }
+    let fastest = 0;
+    for (const b of lying) fastest = Math.max(fastest, Math.hypot(b.vx, b.vy, b.vz));
     return fastest;
   }
 }
