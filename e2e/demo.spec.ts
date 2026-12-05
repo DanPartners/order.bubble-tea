@@ -235,6 +235,45 @@ test.describe("the demo shops", () => {
     await expect(bill).toHaveAttribute("data-bill-state", "away");
   });
 
+  test("Pearl Party: a finger tips the cup in the studio, and it is put right a while after it is let go", async ({ page }) => {
+    await fresh(page, "pearl-party", "Pearl Party");
+    await page.getByTestId("choose-5").click();
+    const sheet = page.getByTestId("dish-chooser");
+    const cup = sheet.getByTestId("cup-live");
+    await expect(cup).toBeVisible();
+    await expect(sheet.locator(".studio__traveller")).toHaveCount(0, { timeout: 10_000 });
+    // Only a cup drawn in 3D can be tipped: where a browser cannot draw one, the flat cup stands and there is nothing to try.
+    const drawn = await expect(cup).toHaveAttribute("data-cup", "live", { timeout: 30_000 }).then(() => true, () => false);
+    test.skip(!drawn, "This browser does not draw the cup in 3D.");
+    await sheet.getByTestId("choice-pearls").check();
+
+    const reduced = await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const box = (await cup.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height * 0.4];
+    // A finger on the cup is on the live cup, not on the flat one that held its place.
+    expect(await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.tagName, [x, y])).toBe("CANVAS");
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let step = 1; step <= 8; step++) await page.mouse.move(x, y + step * 20);
+    if (reduced) {
+      // Where motion is kept down the cup is not tipped at all.
+      await expect(cup).not.toHaveAttribute("data-held");
+      await page.mouse.up();
+      await expect(cup).not.toHaveAttribute("data-held");
+      return;
+    }
+    await expect(cup).toHaveAttribute("data-held", "true");
+    // The drink is still the drink: tipping it changes nothing about the order.
+    await expect(sheet.getByTestId("recipe-toppings")).toHaveText("Pearls");
+    await expect(sheet.getByTestId("chooser-add-price")).toHaveText("£5.50");
+    await page.mouse.up();
+    // It rests as it was left, and three seconds on it is put right.
+    await page.waitForTimeout(1500);
+    await expect(cup).toHaveAttribute("data-held", "true");
+    await expect(cup).not.toHaveAttribute("data-held", { timeout: 6_000 });
+    await expect(sheet.getByTestId("chooser-add-price")).toHaveText("£5.50");
+  });
+
   test("Pearl Party: a drink's size, sugar, ice and toppings on the bill, paid with the wallet, its own order", async ({ page, baseURL }) => {
     const seen = watchRequests(page, new URL(baseURL!).origin);
     await fresh(page, "pearl-party", "Pearl Party");

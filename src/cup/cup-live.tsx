@@ -13,6 +13,8 @@ const never = () => () => undefined;
 /**
  * The cup, live (DAN-120): it turns into view, grows with its size, takes
  * its ice and toppings as they are chosen, and can be turned with a finger.
+ * A finger also tips it (DAN-126): while it is tipped open, and until it is
+ * put right, it is marked `data-held`.
  * The 3D code is fetched only when a cup is shown. Until it draws, and where
  * a browser cannot draw in 3D at all, the flat cup stands in.
  *
@@ -49,6 +51,7 @@ export function CupLive({
   const latest = useRef({ look, view, sealed, accent, onLive });
   const firstTurn = useRef(turnIn);
   const [live, setLive] = useState(false);
+  const [held, setHeld] = useState(false);
   const key = drinkVisualKey(look);
   const ready = Boolean(accent);
 
@@ -77,6 +80,9 @@ export function CupLive({
             setLive(true);
             latest.current.onLive?.();
           },
+          onHeld: (now) => {
+            if (alive) setHeld(now);
+          },
         });
         stage.current = made;
         el.append(canvas);
@@ -100,6 +106,7 @@ export function CupLive({
       canvas.remove();
       stage.current = null;
       setLive(false);
+      setHeld(false);
     };
   }, [webgl, still, ready]);
 
@@ -116,7 +123,7 @@ export function CupLive({
   }, [sealed]);
 
   return (
-    <div ref={host} className={`cup-live ${className}`} data-testid="cup-live" data-cup={live ? "live" : webgl ? "loading" : "still"} data-size={look.size} data-style={look.style} role="img" aria-label={label}>
+    <div ref={host} className={`cup-live ${className}`} data-testid="cup-live" data-cup={live ? "live" : webgl ? "loading" : "still"} data-held={held ? "true" : undefined} data-size={look.size} data-style={look.style} role="img" aria-label={label}>
       {standIn ? <CupStill look={look} className="cup-live__still" /> : null}
     </div>
   );

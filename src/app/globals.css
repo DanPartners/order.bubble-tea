@@ -1063,6 +1063,11 @@ dialog:not(.sheet)[open]::backdrop {
   touch-action: none;
 }
 
+/* The flat cup only holds the place: a finger on the cup is on the live one (DAN-126), whichever lies on top. */
+.cup-live__still {
+  pointer-events: none;
+}
+
 .cup-live__canvas {
   display: block;
   cursor: grab;

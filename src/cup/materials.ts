@@ -137,7 +137,8 @@ float drinkAhead( vec3 p, vec3 v ) {
   float lean = ( uCone.y - uCone.x ) / uCone.z;
   float r = uCone.x + lean * p.y;
   float c = dot( p.xz, p.xz ) - r * r;
-  if ( c >= 0.0 ) return 0.0;
+  // Past the cup's side or over its rim there is no drink, whatever its top would cover.
+  if ( c >= 0.0 || p.y > uCone.z ) return 0.0;
   float t = 1000.0;
   float rise = dot( uTop.xyz, v );
   if ( rise > 0.0001 ) t = max( 0.0, uTop.w - dot( uTop.xyz, p ) ) / rise;
@@ -165,6 +166,13 @@ float frothAhead( vec3 p, vec3 v, float ahead ) {
   float foot = ( under - uCap ) / rise;
   float top = under / rise;
   return max( 0.0, min( ahead, max( foot, top ) ) - max( 0.0, min( foot, top ) ) );
+}
+
+// Whether a place is under the drink: under its top, and in the cup. What has fallen out of a tipped cup is not.
+float underDrink( vec3 p ) {
+  float lean = ( uCone.y - uCone.x ) / uCone.z;
+  float r = uCone.x + lean * p.y + 0.03;
+  return step( 0.0, uTop.w - dot( uTop.xyz, p ) ) * step( dot( p.xz, p.xz ), r * r ) * step( p.y, uCone.z + 0.03 );
 }
 
 // How much of a thing in the cup shows: all of it out of the drink, less the more drink lies between it and the eye.
@@ -393,7 +401,7 @@ export function inDrink(facts: CupFacts, stuff: Stuff): MeshPhysicalMaterial {
     out: /* glsl */ `
     {
       float shows = showsThrough( vCup );
-      float under = step( 0.0, uTop.w - dot( uTop.xyz, vCup ) );
+      float under = underDrink( vCup );
       float facing = saturate( dot( normal, normalize( vViewPosition ) ) );
       vec3 through = diffuseColor.rgb * ${glow} * pow( 1.0 - facing, 2.0 );
       // Under the drink its own shine is mostly the cup's to show.
@@ -419,7 +427,7 @@ export function ice(facts: CupFacts): MeshStandardMaterial {
     out: /* glsl */ `
     {
       float shows = showsThrough( vCup );
-      float under = step( 0.0, uTop.w - dot( uTop.xyz, vCup ) );
+      float under = underDrink( vCup );
       float facing = saturate( dot( normal, normalize( vViewPosition ) ) );
       // The cloud: thickest in the middle of the block, in drifts, with a few cracks through it.
       vec3 at = vBlock * 9.0 + vWhich * 7.3;

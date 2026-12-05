@@ -115,8 +115,8 @@ export const VIEWS = {
   whole: { yaw: 0.5, pitch: WHOLE_PITCH, zoom: 1, at: 0.5 },
   /** Low, by the syrup at the bottom. */
   sugar: { yaw: 0.05, pitch: 0.09, zoom: 1.42, at: 0.26 },
-  /** From above, into the open cup. */
-  ice: { yaw: 1.05, pitch: 0.46, zoom: 1.4, at: 0.56 },
+  /** From the top, down into the open cup: the ice is seen to drop in and float. */
+  ice: { yaw: 1.05, pitch: 1.1, zoom: 1.5, at: 0.6 },
   /** Close on the bottom, where the pearls settle. */
   toppings: { yaw: -0.5, pitch: 0.07, zoom: 1.5, at: 0.24 },
 } satisfies Record<string, View>;
