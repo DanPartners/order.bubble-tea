@@ -114,6 +114,31 @@ describe("one browser, two shops", () => {
     expect(JSON.parse(local.get("dan.customer.v1:lotus")!)).toMatchObject({ locale: "en", basket: [{ number: 9, qty: 1 }] });
   });
 
+  it("remembers the 3D cup turned off, for that shop, and takes anything else as on (DAN-127)", async () => {
+    const local = new Map<string, string>();
+    const session = new Map<string, string>();
+
+    browser("/pearl-party", local, session);
+    const first = await import("./storage");
+    // Nothing kept yet: the cup is drawn in 3D.
+    first.writeLocal({});
+    expect(JSON.parse(local.get("dan.customer.v1:pearl-party")!)).toMatchObject({ threeD: true });
+    first.writeLocal({ threeD: false });
+
+    // Another visit to the same shop finds it off, and keeps it off when something else is kept.
+    browser("/pearl-party/checkout", local, session);
+    const again = await import("./storage");
+    again.writeLocal({ locale: "zh-Hant" });
+    expect(JSON.parse(local.get("dan.customer.v1:pearl-party")!)).toMatchObject({ threeD: false, locale: "zh-Hant" });
+
+    // Another shop knows nothing of it, and what was kept before there was a switch reads as on.
+    local.set("dan.customer.v1:lotus", JSON.stringify({ locale: "en", basket: [], threeD: "no" }));
+    browser("/lotus", local, session);
+    const other = await import("./storage");
+    other.writeLocal({});
+    expect(JSON.parse(local.get("dan.customer.v1:lotus")!)).toMatchObject({ threeD: true });
+  });
+
   it("keeps each shop's table apart", async () => {
     const local = new Map<string, string>();
     const session = new Map<string, string>();

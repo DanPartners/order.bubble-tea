@@ -5,16 +5,22 @@ import { parse, type Basket } from "./basket";
 import { shopKey } from "./site";
 
 /**
- * This browser's own conveniences: the language and the basket, kept per shop
- * (every shop on the shared ordering host shares one browser origin). Nothing here
- * is sent anywhere except the dishes in the basket when the order is placed.
+ * This browser's own conveniences: the language, the basket, and whether a
+ * cup is shown live in 3D (DAN-127), kept per shop (every shop on the shared
+ * ordering host shares one browser origin). Nothing here is sent anywhere
+ * except the dishes in the basket when the order is placed.
  * Storage can be missing (private mode), so every read and write is guarded.
  */
 export type Locale = "en" | "zh-Hant";
-export type Local = { locale: Locale; basket: Basket };
+export type Local = {
+  locale: Locale;
+  basket: Basket;
+  /** False once the customer has turned the 3D cup off: a drink's picture is shown in its place. */
+  threeD: boolean;
+};
 
 const KEY = "dan.customer.v1";
-const EMPTY: Local = { locale: "en", basket: [] };
+const EMPTY: Local = { locale: "en", basket: [], threeD: true };
 let cache: Local | null = null;
 const listeners = new Set<() => void>();
 
@@ -23,7 +29,7 @@ function read(): Local {
     const raw = window.localStorage.getItem(shopKey(KEY));
     if (!raw) return EMPTY;
     const value = JSON.parse(raw) as Partial<Local>;
-    return { locale: value.locale === "zh-Hant" ? "zh-Hant" : "en", basket: parse(value.basket) };
+    return { locale: value.locale === "zh-Hant" ? "zh-Hant" : "en", basket: parse(value.basket), threeD: value.threeD !== false };
   } catch {
     return EMPTY;
   }

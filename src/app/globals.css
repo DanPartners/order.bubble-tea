@@ -1042,7 +1042,6 @@ dialog:not(.sheet)[open]::backdrop {
 
 .cup-picture__drawn,
 .cup-picture__photo,
-.cup-live__photo,
 .cup-live__canvas {
   opacity: 0;
   transition: opacity 0.32s var(--ease-arrive);
@@ -1055,7 +1054,6 @@ dialog:not(.sheet)[open]::backdrop {
 
 .cup-picture[data-drawn="true"] .cup-picture__drawn,
 .cup-picture__photo[data-loaded],
-.cup-live__photo[data-loaded],
 .cup-live[data-cup="live"] .cup-live__canvas {
   opacity: 1;
 }
@@ -1065,7 +1063,11 @@ dialog:not(.sheet)[open]::backdrop {
   opacity: 0;
 }
 
-/* The live cup has been drawn under its photo: the photo lets it settle, and goes. */
+/*
+ * The live cup has been drawn under its photo: the photo lets it settle, and
+ * goes. When the live cup is turned off the photo is back at once: there is
+ * nothing under it by then.
+ */
 .cup-live[data-cup="live"] .cup-live__photo {
   opacity: 0;
   transition: opacity 0.2s var(--ease-arrive) 0.2s;
@@ -1076,15 +1078,59 @@ dialog:not(.sheet)[open]::backdrop {
   touch-action: none;
 }
 
+/* A picture is not turned or tipped: a finger on it scrolls the page as anywhere else. */
+.cup-live[data-cup="still"] {
+  touch-action: auto;
+}
+
 /* The flat cup and the photo only hold the place: a finger on the cup is on the live one (DAN-126), whichever lies on top. */
 .cup-live__still,
 .cup-live__photo {
   pointer-events: none;
 }
 
+/* The smaller file of the photo is its background, so there is something to see before the larger has come. */
 .cup-live__photo {
   position: absolute;
   max-width: none;
+  background: center / 100% 100% no-repeat;
+}
+
+/*
+ * The switch between the live cup and its picture (DAN-127): at the foot of
+ * the cup's stage, on the right. Lit, the cup is drawn in 3D.
+ */
+.cup-switch {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  z-index: 2;
+  display: inline-flex;
+  min-width: var(--spacing-control);
+  height: var(--spacing-control);
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  border-radius: 999px;
+  background: var(--dan-paper-raised);
+  padding: 0 0.85rem;
+  box-shadow: var(--shadow-knob);
+  color: var(--dan-ink-soft);
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  line-height: 1;
+  transition:
+    background-color 0.2s var(--ease-arrive),
+    color 0.2s var(--ease-arrive);
+}
+.cup-switch[aria-pressed="true"] {
+  background: var(--dan-accent);
+  color: var(--dan-on-accent);
+}
+/* On a phone the deck's rounded top laps over the foot of the studio's stage. */
+.studio__stage .cup-switch {
+  bottom: 1.75rem;
 }
 
 .cup-live__canvas {
@@ -1251,6 +1297,14 @@ dialog.studio[data-closing] .studio__paper {
     radial-gradient(60% 50% at 50% 58%, var(--dan-paper-raised) 0%, color-mix(in oklab, var(--dan-paper-raised) 55%, transparent) 55%, transparent 100%),
     linear-gradient(180deg, color-mix(in oklab, var(--cups-tint) 32%, var(--dan-paper-raised)), color-mix(in oklab, var(--cups-tint) 8%, var(--dan-paper-raised)));
   transition: --cups-tint 0.4s var(--ease-open);
+}
+/* The cup's own room, above the row of the order's other drinks: the switch stands at its foot. */
+.order-cups__stage {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
 }
 .order-cups__cup {
   min-height: 0;
@@ -1462,6 +1516,11 @@ dialog.studio[data-closing] .studio__paper {
   /* Nothing laps over the cup's foot here, so its shadow thins out too. */
   .studio__cup {
     --foot: 1.75rem;
+  }
+
+  .studio__stage .cup-switch {
+    right: 1rem;
+    bottom: 1rem;
   }
 
   .studio__deck {

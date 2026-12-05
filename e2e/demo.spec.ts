@@ -275,6 +275,54 @@ test.describe("the demo shops", () => {
     await expect(sheet.getByTestId("chooser-add-price")).toHaveText("£5.50");
   });
 
+  test("Pearl Party: the 3D cup can be turned off for the drink's photo, and the phone remembers (DAN-127)", async ({ page }) => {
+    await fresh(page, "pearl-party", "Pearl Party");
+    await page.getByTestId("choose-3").click();
+    const sheet = page.getByTestId("dish-chooser");
+    const cup = sheet.getByTestId("cup-live");
+    const button = sheet.getByTestId("cup-switch");
+    await expect(cup).toBeVisible();
+    // The switch is only where there is something to switch between: a browser that cannot draw in 3D has the photo, and no switch.
+    const drawn = await expect(cup).toHaveAttribute("data-cup", "live", { timeout: 30_000 }).then(() => true, () => false);
+    if (!drawn) await expect(button).toHaveCount(0);
+    test.skip(!drawn, "This browser does not draw the cup in 3D.");
+
+    // Lit, the cup is drawn in 3D. It is a button a finger can find: 44 pixels each way at the least, and named.
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect(button).toHaveAccessibleName("3D cup");
+    const size = (await button.boundingBox())!;
+    expect(Math.round(size.width)).toBeGreaterThanOrEqual(44);
+    expect(Math.round(size.height)).toBeGreaterThanOrEqual(44);
+
+    // Turned off, nothing is drawn in 3D: the drink's photo is in the cup's place.
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+    await expect(cup).toHaveAttribute("data-cup", "still");
+    await expect(cup.locator("canvas")).toHaveCount(0);
+    await expect(sheet.getByTestId("cup-photo")).toBeVisible();
+    // The drink is built as before: the strip says what is chosen, and the price follows.
+    await sheet.getByTestId("choice-large").check();
+    await expect(sheet.getByTestId("recipe-size")).toHaveText("Large");
+    await expect(sheet.getByTestId("chooser-add-price")).toHaveText("£5.70");
+
+    // The phone remembers: another drink, and the page loaded again, open on the photo.
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(sheet).toBeHidden();
+    await page.reload();
+    await expect(page.getByTestId("shop-hero")).toBeVisible();
+    await page.getByTestId("choose-9").click();
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+    await expect(sheet.locator(".studio__traveller")).toHaveCount(0, { timeout: 10_000 });
+    await expect(cup).toHaveAttribute("data-cup", "still");
+    await expect(sheet.getByTestId("cup-photo")).toHaveAttribute("src", /^\/_next\/static\/media\/matcha-red-bean-latte-720\.[^/]+\.webp$/);
+    await expect(cup.locator("canvas")).toHaveCount(0);
+
+    // And a tap brings the 3D cup back, in the photo's place.
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect(cup).toHaveAttribute("data-cup", "live", { timeout: 30_000 });
+  });
+
   test("Pearl Party: a drink's size, sugar, ice and toppings on the bill, paid with the wallet, its own order", async ({ page, baseURL }) => {
     const seen = watchRequests(page, new URL(baseURL!).origin);
     await fresh(page, "pearl-party", "Pearl Party");
@@ -357,12 +405,11 @@ test.describe("the demo shops", () => {
     await expect(cups).toHaveAttribute("data-progress", /^(empty|made)$/);
     await expect(cups.getByTestId("cup-live")).toHaveAttribute("data-size", "large");
     await expect(cups.getByRole("img", { name: "Taro Milk Tea" })).toBeVisible();
-    // A photo is of a sealed cup: one that is still empty or open has none stand in for it.
-    await expect(cups.getByTestId("cup-photo")).toHaveCount(0);
     await expect(cups.getByTestId("order-cup-pick")).toHaveCount(2);
     await expect(status).toHaveAttribute("data-status", "preparing", { timeout: 25_000 });
-    // Being made, the drink is in the cup; a tap on the other drink brings its cup forward.
+    // Being made, the drink is in the cup, and its photo is what stands in for it (DAN-127); a tap on the other drink brings its cup forward.
     await expect(cups).toHaveAttribute("data-progress", "made");
+    await expect(cups.getByTestId("cup-live")).toHaveAttribute("data-photo", "true");
     await cups.getByTestId("order-cup-pick").nth(1).click();
     await expect(cups.getByTestId("cup-live")).toHaveAttribute("data-size", "regular");
     await expect(cups.getByRole("img", { name: "Cheese Foam Jasmine" })).toBeVisible();

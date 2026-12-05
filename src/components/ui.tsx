@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Minus, Plus, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Box, Check, ChevronDown, Minus, Plus, X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { Collapse } from "@/stageshow/kit/motion/Collapse";
 
@@ -240,6 +240,11 @@ export function ArrowIcon({ back = false, className = "size-4" }: { back?: boole
 /** A cross, for closing a sheet. */
 export function CloseIcon({ className = "size-5" }: { className?: string }) {
   return <X className={className} strokeWidth={STROKE} aria-hidden />;
+}
+
+/** A cube, for the cup in 3D. */
+export function CubeIcon({ className = "size-5" }: { className?: string }) {
+  return <Box className={className} strokeWidth={STROKE} aria-hidden />;
 }
 
 /** A chevron down, for putting a sheet away. */

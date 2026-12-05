@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { CupLive } from "@/cup/cup-live";
+import { CupLive, useCupSwitch } from "@/cup/cup-live";
 import { CupStill } from "@/cup/cup-still";
 import { PICTURE_ASPECT, pictureOver } from "@/cup/frame";
 import type { CupPhoto } from "@/cup/photos";
@@ -11,11 +11,13 @@ import { carried, ownLabels } from "@/lib/constraints";
 import { choiceSwatch, drinkTint, groupAspect, resolveDrinkVisual, type DrinkAspect } from "@/lib/drink-visuals";
 import { amountLabel, formatPence, plusPence, primaryName, secondaryName } from "@/lib/format";
 import { ALLERGEN_KEY, useI18n } from "@/lib/i18n";
+import { useLocal } from "@/lib/storage";
 import { ALLERGENS, type Addon, type Menu, type MenuItem } from "@/lib/types";
 import { prefersStill } from "@/lib/use-media";
 import { useConstraintGroups } from "@/lib/use-shop";
 import { Roll } from "@/stageshow/kit/motion/Roll";
 import { useReducedMotion } from "@/stageshow/kit/reduced-motion";
+import { CupSwitch } from "./cup-switch";
 import { Button, CloseIcon, IconButton, MinusIcon, Notice, PlusIcon } from "./ui";
 
 /** Where the cup is looked at from while a part of it is being chosen. */
@@ -103,6 +105,9 @@ export function DrinkStudio({
   const [flew] = useState(flight === "flying");
   const [liveNow, setLiveNow] = useState(false);
   const pictured = Boolean(from?.photo ?? from?.picture);
+  // With 3D turned off no live cup comes to take over from the photo: the photo is the cup.
+  const { threeD } = useLocal();
+  const photoStays = !threeD && Boolean(from?.photo);
   const [options, setOptions] = useState<string[]>(() => firstChoices(item));
   // The ones the shop ticks to begin with. A required one is not the customer's to tick.
   const [addons, setAddons] = useState<string[]>(() => dishAddons.filter((addon) => addon.auto && !addon.required).map((addon) => addon.id));
@@ -118,6 +123,7 @@ export function DrinkStudio({
   const name = primaryName(item.nameEn, item.nameZh, locale);
   const second = secondaryName(item.nameEn, item.nameZh, locale);
   const look = useMemo(() => resolveDrinkVisual(item, options), [item, options]);
+  const switchable = useCupSwitch(look);
   const aspects = useMemo(() => new Map(groups.map((group) => [group.id, groupAspect(item, group)])), [item, groups]);
   const parts = (menu?.items ?? []).filter((entry) => item.includes.some((include) => include.number === entry.number));
   const unit = item.pricePence + groups.flatMap((group) => group.choices).reduce((sum, choice) => sum + (options.includes(choice.id) ? choice.pricePence : 0), 0);
@@ -190,9 +196,9 @@ export function DrinkStudio({
   // Landed, the picture waits for the live cup to be drawn under it, lets it settle, and goes. Where no live cup comes, it gives way to the stage's own stand-in.
   useEffect(() => {
     if (flight !== "landed") return;
-    const timer = window.setTimeout(() => setFlight("leaving"), liveNow ? SETTLE_FOR : GIVE_UP_AFTER);
+    const timer = window.setTimeout(() => setFlight("leaving"), liveNow || photoStays ? SETTLE_FOR : GIVE_UP_AFTER);
     return () => window.clearTimeout(timer);
-  }, [flight, liveNow]);
+  }, [flight, liveNow, photoStays]);
 
   useEffect(() => {
     if (flight !== "leaving") return;
@@ -320,8 +326,9 @@ export function DrinkStudio({
       {flight !== "none" ? (
         <div ref={traveller} className="studio__traveller" data-size={look.size} data-leaving={flight === "leaving" || undefined} aria-hidden>
           {from?.photo ? (
-            // eslint-disable-next-line @next/next/no-img-element -- the card's own photo, already fetched
-            <img src={from.photo.large} srcSet={from.photo.srcSet} sizes="(min-width: 640px) 360px, 220px" alt="" className="block size-full" />
+            // The card's own file, already fetched, is under the larger one until that has come.
+            // eslint-disable-next-line @next/next/no-img-element -- the site's own file, made the right size already
+            <img src={from.photo.large} srcSet={from.photo.srcSet} sizes="(min-width: 640px) 360px, 220px" alt="" className="block size-full bg-cover" style={{ backgroundImage: `url("${from.photo.small}")` }} />
           ) : pictured ? (
             <canvas ref={travelling} className="block size-full" />
           ) : (
@@ -370,6 +377,7 @@ export function DrinkStudio({
             onLive={() => setLiveNow(true)}
             label={name}
           />
+          {switchable ? <CupSwitch /> : null}
         </div>
 
         <div ref={deck} className="studio__deck">
