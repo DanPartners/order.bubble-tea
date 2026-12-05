@@ -1019,7 +1019,9 @@ dialog:not(.sheet)[open]::backdrop {
 /*
  * The cup (DAN-120, the bubble tea site). A picture of one holds its
  * place with the flat cup, and the 3D picture fades in over it; a live one
- * fills whatever it is put in.
+ * fills whatever it is put in. A drink's studio photo (DAN-127) is its
+ * picture on the menu, and stands where the live cup will be until that has
+ * been drawn: it shows once it has been fetched.
  */
 .cup-picture {
   position: relative;
@@ -1029,6 +1031,7 @@ dialog:not(.sheet)[open]::backdrop {
 
 .cup-picture__still,
 .cup-picture__drawn,
+.cup-picture__photo,
 .cup-live__still,
 .cup-live__canvas {
   position: absolute;
@@ -1038,6 +1041,8 @@ dialog:not(.sheet)[open]::backdrop {
 }
 
 .cup-picture__drawn,
+.cup-picture__photo,
+.cup-live__photo,
 .cup-live__canvas {
   opacity: 0;
   transition: opacity 0.32s var(--ease-arrive);
@@ -1049,6 +1054,8 @@ dialog:not(.sheet)[open]::backdrop {
 }
 
 .cup-picture[data-drawn="true"] .cup-picture__drawn,
+.cup-picture__photo[data-loaded],
+.cup-live__photo[data-loaded],
 .cup-live[data-cup="live"] .cup-live__canvas {
   opacity: 1;
 }
@@ -1058,14 +1065,26 @@ dialog:not(.sheet)[open]::backdrop {
   opacity: 0;
 }
 
+/* The live cup has been drawn under its photo: the photo lets it settle, and goes. */
+.cup-live[data-cup="live"] .cup-live__photo {
+  opacity: 0;
+  transition: opacity 0.2s var(--ease-arrive) 0.2s;
+}
+
 .cup-live {
   position: relative;
   touch-action: none;
 }
 
-/* The flat cup only holds the place: a finger on the cup is on the live one (DAN-126), whichever lies on top. */
-.cup-live__still {
+/* The flat cup and the photo only hold the place: a finger on the cup is on the live one (DAN-126), whichever lies on top. */
+.cup-live__still,
+.cup-live__photo {
   pointer-events: none;
+}
+
+.cup-live__photo {
+  position: absolute;
+  max-width: none;
 }
 
 .cup-live__canvas {

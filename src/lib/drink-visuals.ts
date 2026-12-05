@@ -1,3 +1,4 @@
+import { firstChoices } from "./basket";
 import type { MenuItem, OptionChoice, OptionGroup, PublicOrder } from "./types";
 
 /**
@@ -57,6 +58,8 @@ export type DrinkVisualState = {
   foam: number;
   foamColor: string;
   toppings: DrinkTopping[];
+  /** The key of the same drink as it comes, before anything is chosen for it: what a photo of the drink is of (DAN-127). */
+  comes: string;
 };
 
 export type ToppingVisual = { kind: ToppingKind; color: string; amount?: number };
@@ -341,6 +344,10 @@ function selectedChoices(item: MenuItem, selectedIds: string[]): { group: Option
 
 /** The cup for an item with these choices made. */
 export function resolveDrinkVisual(item: MenuItem, selectedIds: string[], config: DrinkVisualConfig = DEFAULT_DRINK_VISUAL_CONFIG): DrinkVisualState {
+  return { ...cupOf(item, selectedIds, config), comes: drinkVisualKey(cupOf(item, firstChoices(item), config)) };
+}
+
+function cupOf(item: MenuItem, selectedIds: string[], config: DrinkVisualConfig): Omit<DrinkVisualState, "comes"> {
   const itemOverride = overrideFor(item, config);
   const recipe = recipeFor(item);
   let liquid: Liquid = { ...recipe.liquid, ...itemOverride?.liquid };
@@ -497,7 +504,7 @@ export function choiceSwatch(item: MenuItem, choice: OptionChoice, config: Drink
 }
 
 /** One string for one look: two cups with the same key are drawn the same. */
-export function drinkVisualKey(visual: DrinkVisualState): string {
+export function drinkVisualKey(visual: Omit<DrinkVisualState, "comes">): string {
   const { liquid } = visual;
   return [
     visual.size,

@@ -4,6 +4,7 @@ import { Info } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoUrl } from "@/lib/api";
 import { CupPicture } from "@/cup/cup-picture";
+import { photoOf } from "@/cup/photos";
 import { add, countOf, extrasFor, firstChoices, MAX_QTY, plain } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
 import { drinkTint, isDrinkBuilderItem, resolveDrinkVisual } from "@/lib/drink-visuals";
@@ -324,8 +325,9 @@ function MenuSection({
  * said on the card, and taken off on the bill.
  *
  * A drink the site can draw (DAN-120) has its cup for a picture, as it comes
- * before anything is chosen, standing on the drink's own colour. Tapped, the
- * cup leaves the card for the studio (`away`) and is built there.
+ * before anything is chosen, standing on the drink's own colour: its studio
+ * photo where one was taken (DAN-127), and drawn otherwise. Tapped, the cup
+ * leaves the card for the studio (`away`) and is built there.
  */
 function Dish({
   index,
@@ -364,11 +366,12 @@ function Dish({
   const listsAllergens = item.allergens.length > 0 || groups.some((group) => group.choices.some((choice) => choice.allergens.length > 0));
   // The bill prints what was added (DAN-114): nothing flies to it.
   const addOne = () => writeLocal({ basket: add(basket, plain(item.number), 1) });
-  // Where the card's cup is and its picture, if drawn: it travels from here. A sold-out cup is grey, and stays.
+  // Where the card's cup is and what it shows, its photo or its picture if drawn: it travels from here. A sold-out cup is grey, and stays.
   const choose = () => {
     const box = item.soldOut ? null : cup.current;
     const shown = box?.querySelector<HTMLElement>(".cup-picture");
-    onChoose(box ? { rect: box.getBoundingClientRect(), picture: shown?.dataset.drawn === "true" ? shown.querySelector("canvas") : null } : null);
+    const photo = look && shown?.dataset.photo === "true" ? photoOf(look) : null;
+    onChoose(box ? { rect: box.getBoundingClientRect(), picture: shown?.dataset.drawn === "true" ? shown.querySelector("canvas") : null, photo } : null);
   };
 
   const soldOut = item.soldOut ? <span className="rounded-full bg-card px-2.5 py-0.5 type-tag whitespace-nowrap text-ink">{t("soldOut")}</span> : null;

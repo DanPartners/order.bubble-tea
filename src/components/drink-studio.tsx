@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CupLive } from "@/cup/cup-live";
 import { CupStill } from "@/cup/cup-still";
 import { PICTURE_ASPECT, pictureOver } from "@/cup/frame";
+import type { CupPhoto } from "@/cup/photos";
 import type { ViewName } from "@/cup/scene";
 import { firstChoices, MAX_QTY } from "@/lib/basket";
 import { carried, ownLabels } from "@/lib/constraints";
@@ -37,8 +38,8 @@ const GIVE_UP_AFTER = 4000;
 
 type Step = { id: string; name: string; aspect: DrinkAspect | null; value: string };
 
-/** Where the cup was on the menu when its drink was chosen, and its picture if one had been drawn. */
-export type CupFrom = { rect: DOMRect; picture: HTMLCanvasElement | null };
+/** Where the cup was on the menu when its drink was chosen, and what the card showed of it: its studio photo (DAN-127), or its picture if one had been drawn. */
+export type CupFrom = { rect: DOMRect; picture: HTMLCanvasElement | null; photo: CupPhoto | null };
 
 /** A moment from now: until then the strip keeps the cell it was given, while the deck scrolls to its group. */
 const fromNow = (ms: number) => Date.now() + ms;
@@ -101,7 +102,7 @@ export function DrinkStudio({
   const [flight, setFlight] = useState<"flying" | "landed" | "leaving" | "none">(() => (from && !prefersStill() ? "flying" : "none"));
   const [flew] = useState(flight === "flying");
   const [liveNow, setLiveNow] = useState(false);
-  const pictured = Boolean(from?.picture);
+  const pictured = Boolean(from?.photo ?? from?.picture);
   const [options, setOptions] = useState<string[]>(() => firstChoices(item));
   // The ones the shop ticks to begin with. A required one is not the customer's to tick.
   const [addons, setAddons] = useState<string[]>(() => dishAddons.filter((addon) => addon.auto && !addon.required).map((addon) => addon.id));
@@ -153,12 +154,17 @@ export function DrinkStudio({
       const stage = host.offsetParent as HTMLElement | null;
       const box = { width: host.offsetWidth, height: host.offsetHeight };
       const flat = Math.min(box.height, box.width / PICTURE_ASPECT);
-      const over = source.picture ? pictureOver(box, mover.dataset.size as "small" | "regular" | "large") : { x: (box.width - flat * PICTURE_ASPECT) / 2, y: (box.height - flat) / 2, width: flat * PICTURE_ASPECT, height: flat };
+      // A photo and a drawn picture are laid where the live cup will be; the flat cup is laid as the stage's own flat cup is.
+      const over = source.photo
+        ? pictureOver(box, source.photo.size)
+        : source.picture
+          ? pictureOver(box, mover.dataset.size as "small" | "regular" | "large")
+          : { x: (box.width - flat * PICTURE_ASPECT) / 2, y: (box.height - flat) / 2, width: flat * PICTURE_ASPECT, height: flat };
       const left = host.offsetLeft + (stage?.offsetLeft ?? 0) + over.x;
       const top = host.offsetTop + (stage?.offsetTop ?? 0) + over.y;
       Object.assign(mover.style, { left: `${left}px`, top: `${top}px`, width: `${over.width}px`, height: `${over.height}px` });
       const copy = travelling.current;
-      if (source.picture && copy) {
+      if (!source.photo && source.picture && copy) {
         copy.width = source.picture.width;
         copy.height = source.picture.height;
         copy.getContext("2d")?.drawImage(source.picture, 0, 0);
@@ -169,7 +175,7 @@ export function DrinkStudio({
       run.finished
         .then(() => {
           // A flat cup has the stage's own flat cup under it already: it goes at once.
-          setFlight((now) => (now === "flying" ? (source.picture ? "landed" : "none") : now));
+          setFlight((now) => (now === "flying" ? (source.photo || source.picture ? "landed" : "none") : now));
           start.current.onLanded?.();
         })
         .catch(() => undefined);
@@ -181,10 +187,10 @@ export function DrinkStudio({
     };
   }, []);
 
-  // Landed, the picture waits for the live cup to be drawn under it, lets it settle, and goes.
+  // Landed, the picture waits for the live cup to be drawn under it, lets it settle, and goes. Where no live cup comes, it gives way to the stage's own stand-in.
   useEffect(() => {
     if (flight !== "landed") return;
-    const timer = window.setTimeout(() => setFlight(liveNow ? "leaving" : "none"), liveNow ? SETTLE_FOR : GIVE_UP_AFTER);
+    const timer = window.setTimeout(() => setFlight("leaving"), liveNow ? SETTLE_FOR : GIVE_UP_AFTER);
     return () => window.clearTimeout(timer);
   }, [flight, liveNow]);
 
@@ -313,7 +319,14 @@ export function DrinkStudio({
     >
       {flight !== "none" ? (
         <div ref={traveller} className="studio__traveller" data-size={look.size} data-leaving={flight === "leaving" || undefined} aria-hidden>
-          {pictured ? <canvas ref={travelling} className="block size-full" /> : <CupStill look={look} className="block size-full" />}
+          {from?.photo ? (
+            // eslint-disable-next-line @next/next/no-img-element -- the card's own photo, already fetched
+            <img src={from.photo.large} srcSet={from.photo.srcSet} sizes="(min-width: 640px) 360px, 220px" alt="" className="block size-full" />
+          ) : pictured ? (
+            <canvas ref={travelling} className="block size-full" />
+          ) : (
+            <CupStill look={look} className="block size-full" />
+          )}
         </div>
       ) : null}
       <form
@@ -353,7 +366,7 @@ export function DrinkStudio({
             view={near ? VIEW_OF[near] : "whole"}
             sealed={near !== "ice" && near !== "toppings"}
             turnIn={!flew}
-            standIn={!pictured || flight === "none"}
+            standIn={!pictured || flight === "none" || flight === "leaving"}
             onLive={() => setLiveNow(true)}
             label={name}
           />

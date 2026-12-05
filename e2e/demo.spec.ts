@@ -278,10 +278,14 @@ test.describe("the demo shops", () => {
   test("Pearl Party: a drink's size, sugar, ice and toppings on the bill, paid with the wallet, its own order", async ({ page, baseURL }) => {
     const seen = watchRequests(page, new URL(baseURL!).origin);
     await fresh(page, "pearl-party", "Pearl Party");
-    // A drink's picture is its cup, drawn by the site (DAN-120): its card has no photo.
+    // A drink's picture is the studio photo of its cup (DAN-127), a file of the site's own: its card has no photo from the cloud.
     await expect(page.getByTestId("cup-1")).toBeVisible();
     await expect(page.getByTestId("cup-11")).toBeAttached();
     await expect(page.locator('[data-testid^="photo-"]')).toHaveCount(0);
+    const taken = page.getByTestId("cup-1").locator("img");
+    await expect(taken).toHaveAttribute("src", /^\/_next\/static\/media\/classic-pearl-milk-tea-360\.[^/]+\.webp$/);
+    await expect(taken).toHaveAttribute("data-loaded", "true");
+    await expect(page.locator(".cup-picture[data-photo]")).toHaveCount(11);
     await expect(page.getByTestId("allergens-8")).toHaveText("Allergens");
 
     // A Large Taro Milk Tea, half sugar, less ice, with pearls and egg pudding: £4.90 + £0.80 + £0.60 + £0.70.
@@ -292,6 +296,9 @@ test.describe("the demo shops", () => {
     await expect(sheet.getByTestId("cup-live")).toBeVisible();
     await expect.poll(async () => (await sheet.boundingBox())?.height).toBe(page.viewportSize()!.height);
     await expect(sheet.getByRole("img", { name: "Taro Milk Tea" })).toBeVisible();
+    // The drink's photo holds the cup's place on the stage until the live cup has drawn, and for good where 3D cannot be drawn.
+    await expect(sheet.getByTestId("cup-live")).toHaveAttribute("data-photo", "true");
+    await expect(sheet.getByTestId("cup-photo")).toHaveAttribute("src", /^\/_next\/static\/media\/taro-milk-tea-720\.[^/]+\.webp$/);
     // The card's cup travels to the stage and the live cup takes over: nothing of it is left on the way, and the card has its cup back.
     await expect(sheet.locator(".studio__traveller")).toHaveCount(0, { timeout: 10_000 });
     await expect(page.getByTestId("cup-3")).not.toHaveAttribute("data-away");
@@ -350,6 +357,8 @@ test.describe("the demo shops", () => {
     await expect(cups).toHaveAttribute("data-progress", /^(empty|made)$/);
     await expect(cups.getByTestId("cup-live")).toHaveAttribute("data-size", "large");
     await expect(cups.getByRole("img", { name: "Taro Milk Tea" })).toBeVisible();
+    // A photo is of a sealed cup: one that is still empty or open has none stand in for it.
+    await expect(cups.getByTestId("cup-photo")).toHaveCount(0);
     await expect(cups.getByTestId("order-cup-pick")).toHaveCount(2);
     await expect(status).toHaveAttribute("data-status", "preparing", { timeout: 25_000 });
     // Being made, the drink is in the cup; a tap on the other drink brings its cup forward.
